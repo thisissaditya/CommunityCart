@@ -21,6 +21,9 @@ yarn-debug.log*
 .env
 .env.local
 
+# Local uploaded files
+server/uploads/
+
 # IDE
 .vscode/
 .idea/

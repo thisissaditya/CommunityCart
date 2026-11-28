@@ -1,401 +1,352 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { loginApi, registerApi } from '../../services/api';
-import { X, User, Store, Shield, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { X, User, Store, Shield, ArrowRight } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 
 export const AuthModal = () => {
-  const { isAuthModalOpen, setIsAuthModalOpen, loginUser, currentUser, logoutUser, showToast } = useApp();
+  const {
+    isAuthModalOpen,
+    setIsAuthModalOpen,
+    loginUser,
+    currentUser,
+    logoutUser,
+    selectedVillage,
+    showToast,
+  } = useApp();
 
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
-  const [role, setRole] = useState('citizen'); // 'citizen' | 'vendor' | 'admin'
+  const [mode, setMode] = useState('login');
+  const [role, setRole] = useState('citizen');
 
-  // Form Fields
   const [name, setName] = useState('');
   const [emailOrPhone, setEmailOrPhone] = useState('');
   const [password, setPassword] = useState('');
   const [storeName, setStoreName] = useState('');
-  const [storeCategory, setStoreCategory] = useState('restaurant');
-  const [village, setVillage] = useState('Rampur Panchayat');
-
-  if (!isAuthModalOpen) return null;
+  const [storeCategory, setStoreCategory] = useState('food');
+  const [village, setVillage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
-    if (!emailOrPhone) {
-      showToast('Please enter an email or mobile number', 'error');
+    if (!emailOrPhone.trim() || !password) {
+      showToast('Please enter your credentials and password.', 'error');
       return;
     }
 
+    setSubmitting(true);
+
     if (mode === 'login') {
-      const res = await loginApi({ email: emailOrPhone, role });
-      if (res.success) {
-        loginUser(res.user);
+      const res = await loginApi({
+        email: emailOrPhone.trim(),
+        password,
+        role,
+      });
+      setSubmitting(false);
+
+      if (res.success && res.user) {
+        loginUser(res.user, res.token || '');
+        setPassword('');
+      } else if (res.approvalPending) {
+        showToast('Your Panchayat account is pending approval by the Sarpanch.', 'info');
       } else {
-        showToast(res.message || 'Login failed', 'error');
+        showToast(res.message || 'Sign in failed. Please check your credentials.', 'error');
       }
     } else {
-      if (!name) {
-        showToast('Please enter your full name', 'error');
+      if (!name.trim()) {
+        setSubmitting(false);
+        showToast('Please enter your full name.', 'error');
         return;
       }
-      const res = await registerApi({
-        name,
-        email: emailOrPhone,
-        phone: emailOrPhone.includes('@') ? '9876543210' : emailOrPhone,
-        password: password || '123456',
-        role,
-        village,
-        storeName: role === 'vendor' ? storeName : null,
-        storeCategory: role === 'vendor' ? storeCategory : null,
-      });
+      if (role === 'vendor' && !storeName.trim()) {
+        setSubmitting(false);
+        showToast('Please enter your store or enterprise name.', 'error');
+        return;
+      }
 
-      if (res.success) {
-        loginUser(res.user);
+      const isEmail = emailOrPhone.includes('@');
+      const res = await registerApi({
+        name: name.trim(),
+        email: emailOrPhone.trim(),
+        phone: isEmail ? '' : emailOrPhone.trim(),
+        password,
+        role,
+        village: village.trim() || selectedVillage || '',
+        storeName: role === 'vendor' ? storeName.trim() : undefined,
+        storeCategory: role === 'vendor' ? storeCategory : undefined,
+      });
+      setSubmitting(false);
+
+      if (res.success && res.user) {
+        if (res.pendingApproval) {
+          showToast(res.message || 'Account created! Waiting for Sarpanch approval.', 'info');
+          setIsAuthModalOpen(false);
+        } else {
+          loginUser(res.user, res.token || '');
+          setPassword('');
+        }
       } else {
-        showToast(res.message || 'Registration failed', 'error');
+        showToast(res.message || 'Registration failed.', 'error');
       }
     }
   };
 
-  const handleQuickDemoLogin = (selectedRole, demoName, email, shop = null) => {
-    loginUser({
-      id: `user-${selectedRole}`,
-      name: demoName,
-      email,
-      phone: '9876543210',
-      role: selectedRole,
-      village: 'Rampur Panchayat',
-      storeName: shop,
-    });
-  };
-
   return (
-    <div className="modal-overlay" onClick={() => setIsAuthModalOpen(false)}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <button className="modal-close-btn" onClick={() => setIsAuthModalOpen(false)}>
-          <X size={16} />
-        </button>
+    <AnimatePresence>
+      {isAuthModalOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="modal-overlay"
+          onClick={() => setIsAuthModalOpen(false)}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 14 }}
+            transition={{ duration: 0.2 }}
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="modal-close-btn"
+              aria-label="Close authentication modal"
+              onClick={() => setIsAuthModalOpen(false)}
+            >
+              <X size={16} />
+            </button>
 
-        {currentUser ? (
-          /* Profile & Sign Out View */
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.25rem' }}>
-              <div style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '50%',
-                background: 'var(--primary-100)',
-                color: 'var(--primary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: 800,
-                fontSize: '1.25rem'
-              }}>
-                {currentUser.name.charAt(0)}
-              </div>
+            {currentUser ? (
               <div>
-                <h3 style={{ fontSize: '1.2rem' }}>{currentUser.name}</h3>
-                <div style={{ fontSize: '0.8rem', color: 'var(--slate-500)' }}>
-                  {currentUser.email} • {currentUser.village}
-                </div>
-              </div>
-            </div>
-
-            <div style={{
-              background: 'var(--slate-50)',
-              borderRadius: 'var(--radius-md)',
-              padding: '1rem',
-              border: '1px solid var(--slate-200)',
-              marginBottom: '1.5rem',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.4rem',
-              fontSize: '0.85rem'
-            }}>
-              <div><strong>Account Type:</strong> <span style={{ textTransform: 'capitalize' }}>{currentUser.role}</span></div>
-              {currentUser.storeName && (
-                <div><strong>Registered Shop:</strong> {currentUser.storeName}</div>
-              )}
-              <div><strong>Service Coverage:</strong> {currentUser.village}</div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-              <button 
-                className="btn-secondary"
-                onClick={() => setIsAuthModalOpen(false)}
-              >
-                Close
-              </button>
-              <button 
-                className="btn-primary" 
-                style={{ background: 'var(--emergency)' }}
-                onClick={() => {
-                  logoutUser();
-                  setIsAuthModalOpen(false);
-                }}
-              >
-                Sign Out
-              </button>
-            </div>
-          </div>
-        ) : (
-          /* Sign In / Sign Up Form */
-          <div>
-            <div style={{ marginBottom: '1.25rem' }}>
-              <h3 style={{ fontSize: '1.4rem', marginBottom: '0.2rem' }}>
-                {mode === 'login' ? 'Sign In to CommunityCart' : 'Create Community Account'}
-              </h3>
-              <p style={{ color: 'var(--slate-500)', fontSize: '0.85rem' }}>
-                Access verified rural commerce, civic grievance services, and village announcements.
-              </p>
-            </div>
-
-            {/* Role Switcher Tabs */}
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr 1fr',
-              background: 'var(--slate-100)',
-              padding: '0.25rem',
-              borderRadius: 'var(--radius-md)',
-              marginBottom: '1.25rem',
-              gap: '0.25rem'
-            }}>
-              <button
-                type="button"
-                onClick={() => setRole('citizen')}
-                style={{
-                  border: 'none',
-                  background: role === 'citizen' ? '#ffffff' : 'transparent',
-                  color: role === 'citizen' ? 'var(--slate-900)' : 'var(--slate-600)',
-                  fontWeight: 700,
-                  fontSize: '0.8rem',
-                  padding: '0.5rem',
-                  borderRadius: 'var(--radius-sm)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.3rem',
-                  boxShadow: role === 'citizen' ? 'var(--shadow-xs)' : 'none'
-                }}
-              >
-                <User size={14} /> Citizen
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole('vendor')}
-                style={{
-                  border: 'none',
-                  background: role === 'vendor' ? '#ffffff' : 'transparent',
-                  color: role === 'vendor' ? 'var(--slate-900)' : 'var(--slate-600)',
-                  fontWeight: 700,
-                  fontSize: '0.8rem',
-                  padding: '0.5rem',
-                  borderRadius: 'var(--radius-sm)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.3rem',
-                  boxShadow: role === 'vendor' ? 'var(--shadow-xs)' : 'none'
-                }}
-              >
-                <Store size={14} /> Shop Owner
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole('admin')}
-                style={{
-                  border: 'none',
-                  background: role === 'admin' ? '#ffffff' : 'transparent',
-                  color: role === 'admin' ? 'var(--slate-900)' : 'var(--slate-600)',
-                  fontWeight: 700,
-                  fontSize: '0.8rem',
-                  padding: '0.5rem',
-                  borderRadius: 'var(--radius-sm)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '0.3rem',
-                  boxShadow: role === 'admin' ? 'var(--shadow-xs)' : 'none'
-                }}
-              >
-                <Shield size={14} /> Panchayat
-              </button>
-            </div>
-
-            <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              {mode === 'register' && (
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.25rem' }}>
-                    Full Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Aditya Rakesh"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '0.65rem 0.85rem',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--slate-300)',
-                      fontSize: '0.9rem'
-                    }}
-                  />
-                </div>
-              )}
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.25rem' }}>
-                  Mobile Number or Email *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="9876543210 or user@example.com"
-                  value={emailOrPhone}
-                  onChange={(e) => setEmailOrPhone(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '0.65rem 0.85rem',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--slate-300)',
-                    fontSize: '0.9rem'
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.25rem' }}>
-                  Password *
-                </label>
-                <input
-                  type="password"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '0.65rem 0.85rem',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--slate-300)',
-                    fontSize: '0.9rem'
-                  }}
-                />
-              </div>
-
-              {mode === 'register' && role === 'vendor' && (
-                <>
+                <div className="flex items-center gap-3 mb-5">
+                  <div className="w-12 h-12 rounded-full bg-primary-100 text-primary flex items-center justify-center font-extrabold text-xl">
+                    {currentUser.name?.charAt(0) || 'U'}
+                  </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.25rem' }}>
-                      Shop / Enterprise Name *
+                    <h3 className="text-lg font-bold">{currentUser.name}</h3>
+                    <div className="text-xs text-slate-500">
+                      {currentUser.email}
+                      {currentUser.village ? ` • ${currentUser.village}` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 mb-6 flex flex-col gap-1.5 text-sm">
+                  <div>
+                    <strong>Account Role:</strong>{' '}
+                    <span className="capitalize">{currentUser.role}</span>
+                  </div>
+                  {currentUser.storeName && (
+                    <div>
+                      <strong>Registered Shop:</strong> {currentUser.storeName}
+                    </div>
+                  )}
+                  {currentUser.village && (
+                    <div>
+                      <strong>Service Area:</strong> {currentUser.village}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-3">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setIsAuthModalOpen(false)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary bg-red-600 hover:bg-red-700"
+                    onClick={() => {
+                      logoutUser();
+                      setIsAuthModalOpen(false);
+                    }}
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div className="mb-5">
+                  <h3 className="text-xl font-bold mb-1">
+                    {mode === 'login' ? 'Sign In to CommunityCart' : 'Create Account'}
+                  </h3>
+                  <p className="text-slate-500 text-xs">
+                    Access local stores, track deliveries, and manage civic complaints.
+                  </p>
+                </div>
+
+                {/* Role Tabs */}
+                <div className="grid grid-cols-3 bg-slate-100 p-1 rounded-xl mb-3 gap-1">
+                  {[
+                    { id: 'citizen', label: 'Citizen', icon: <User size={14} /> },
+                    { id: 'vendor', label: 'Shop Owner', icon: <Store size={14} /> },
+                    { id: 'admin', label: 'Panchayat', icon: <Shield size={14} /> },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setRole(item.id)}
+                      className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                        role === item.id
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'bg-transparent text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {role === 'admin' && mode === 'register' && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 mb-4 flex items-start gap-2">
+                    <Shield size={16} className="text-amber-700 flex-shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Panchayat Governance:</strong> The 1st registered Panchayat account is designated as the <strong>Sarpanch</strong>. Subsequent Panchayat staff accounts will remain pending until approved by the Sarpanch.
+                    </span>
+                  </div>
+                )}
+
+                <form onSubmit={handleAuthSubmit} className="flex flex-col gap-3.5">
+                  {mode === 'register' && (
+                    <div>
+                      <label className="block text-xs font-bold mb-1">Full Name *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Enter your full name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1">
+                      Email or Mobile Number *
                     </label>
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Kisan Kirana & Provisions"
-                      value={storeName}
-                      onChange={(e) => setStoreName(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '0.65rem 0.85rem',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--slate-300)',
-                        fontSize: '0.9rem'
-                      }}
+                      placeholder="you@example.com or mobile number"
+                      value={emailOrPhone}
+                      onChange={(e) => setEmailOrPhone(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm"
                     />
                   </div>
 
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: '0.25rem' }}>
-                      Business Category
-                    </label>
-                    <select
-                      value={storeCategory}
-                      onChange={(e) => setStoreCategory(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '0.65rem 0.85rem',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--slate-300)',
-                        fontSize: '0.9rem'
-                      }}
-                    >
-                      <option value="restaurant">Food & Mess Catering</option>
-                      <option value="grocery">Grocery & Farm Produce</option>
-                      <option value="pharmacy">Chemist / Medical Store</option>
-                    </select>
+                    <label className="block text-xs font-bold mb-1">Password *</label>
+                    <input
+                      type="password"
+                      required
+                      placeholder="Enter password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm"
+                    />
                   </div>
-                </>
-              )}
 
-              <button type="submit" className="btn-primary" style={{ width: '100%', padding: '0.8rem', marginTop: '0.5rem' }}>
-                <span>{mode === 'login' ? 'Sign In Securely' : 'Complete Registration'}</span>
-                <ArrowRight size={17} />
-              </button>
+                  {mode === 'register' && (
+                    <div>
+                      <label className="block text-xs font-bold mb-1">
+                        Village / Panchayat Area
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Enter your village or ward name"
+                        value={village}
+                        onChange={(e) => setVillage(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm"
+                      />
+                    </div>
+                  )}
 
-              <div style={{ textAlign: 'center', marginTop: '0.5rem' }}>
-                {mode === 'login' ? (
-                  <span style={{ fontSize: '0.825rem', color: 'var(--slate-500)' }}>
-                    Don't have an account?{' '}
-                    <button
-                      type="button"
-                      onClick={() => setMode('register')}
-                      style={{ background: 'none', border: 'none', color: 'var(--primary)', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      Register Now
-                    </button>
-                  </span>
-                ) : (
-                  <span style={{ fontSize: '0.825rem', color: 'var(--slate-500)' }}>
-                    Already have an account?{' '}
-                    <button
-                      type="button"
-                      onClick={() => setMode('login')}
-                      style={{ background: 'none', border: 'none', color: 'var(--primary)', fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      Sign In
-                    </button>
-                  </span>
-                )}
-              </div>
-            </form>
+                  {mode === 'register' && role === 'vendor' && (
+                    <>
+                      <div>
+                        <label className="block text-xs font-bold mb-1">
+                          Shop / Enterprise Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="Your shop name"
+                          value={storeName}
+                          onChange={(e) => setStoreName(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm"
+                        />
+                      </div>
 
-            {/* Quick One-Click Demo Logins for Project Evaluation */}
-            <div style={{
-              marginTop: '1.25rem',
-              paddingTop: '1rem',
-              borderTop: '1px dashed var(--slate-200)'
-            }}>
-              <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--slate-400)', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
-                Instant Demo Access (For Reviewers)
+                      <div>
+                        <label className="block text-xs font-bold mb-1">
+                          Business Category
+                        </label>
+                        <select
+                          value={storeCategory}
+                          onChange={(e) => setStoreCategory(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm bg-white"
+                        >
+                          <option value="food">Food &amp; Mess Catering</option>
+                          <option value="grocery">Grocery &amp; Farm Produce</option>
+                          <option value="pharmacy">Pharmacy / Medical Store</option>
+                        </select>
+                      </div>
+                    </>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="btn-primary w-full py-3 mt-1 justify-center"
+                  >
+                    <span>
+                      {submitting
+                        ? 'Please wait...'
+                        : mode === 'login'
+                        ? 'Sign In'
+                        : 'Create Account'}
+                    </span>
+                    <ArrowRight size={17} />
+                  </button>
+
+                  <div className="text-center mt-1">
+                    {mode === 'login' ? (
+                      <span className="text-xs text-slate-500">
+                        Don&apos;t have an account?{' '}
+                        <button
+                          type="button"
+                          onClick={() => setMode('register')}
+                          className="text-primary font-bold hover:underline"
+                        >
+                          Register Now
+                        </button>
+                      </span>
+                    ) : (
+                      <span className="text-xs text-slate-500">
+                        Already have an account?{' '}
+                        <button
+                          type="button"
+                          onClick={() => setMode('login')}
+                          className="text-primary font-bold hover:underline"
+                        >
+                          Sign In
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                </form>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  style={{ fontSize: '0.75rem', padding: '0.4rem 0.6rem' }}
-                  onClick={() => handleQuickDemoLogin('vendor', 'Ramesh Sharma', 'ramesh@sharmadhaba.com', 'Sharma Ji Ka Mess & Dhaba')}
-                >
-                  Demo Vendor
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  style={{ fontSize: '0.75rem', padding: '0.4rem 0.6rem' }}
-                  onClick={() => handleQuickDemoLogin('admin', 'Mukhiya Ji', 'admin@rampurpanchayat.gov.in')}
-                >
-                  Demo Admin
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

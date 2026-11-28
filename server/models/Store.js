@@ -22,15 +22,16 @@ const storeSchema = new mongoose.Schema(
     },
     phone: {
       type: String,
-      required: true,
+      default: '',
     },
     village: {
       type: String,
       required: true,
+      default: 'Rampur Panchayat',
     },
     address: {
       type: String,
-      required: true,
+      default: 'Village Main Market',
     },
     rating: {
       type: Number,
@@ -47,6 +48,10 @@ const storeSchema = new mongoose.Schema(
     minOrder: {
       type: Number,
       default: 50,
+    },
+    openHours: {
+      type: String,
+      default: '07:00 AM - 09:30 PM',
     },
     isOpen: {
       type: Boolean,
