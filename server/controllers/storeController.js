@@ -1,10 +1,36 @@
 import Store from '../models/Store.js';
 import Product from '../models/Product.js';
-import { initialStores, initialProducts } from '../seeds/seedData.js';
 import { getDBStatus } from '../config/db.js';
+import { memoryStore } from '../config/memoryStore.js';
+import { buildCaseInsensitiveRegex, isValidObjectId } from '../utils/helpers.js';
 
-let storesCache = [...initialStores];
-let productsCache = [...initialProducts];
+const VALID_PRODUCT_CATEGORIES = ['food', 'grocery', 'pharmacy', 'agro'];
+
+const resolveStoreForProduct = async (storeName, storeId) => {
+  if (getDBStatus()) {
+    if (storeId && isValidObjectId(storeId)) {
+      const byId = await Store.findById(storeId);
+      if (byId) return byId;
+    }
+    if (storeName) {
+      const byName = await Store.findOne({ name: buildCaseInsensitiveRegex(storeName, true) });
+      if (byName) return byName;
+    }
+    return null;
+  }
+
+  if (storeId) {
+    const byId = memoryStore.stores.find((s) => s.id === storeId);
+    if (byId) return byId;
+  }
+  if (storeName) {
+    const byName = memoryStore.stores.find(
+      (s) => s.name.toLowerCase() === String(storeName).trim().toLowerCase()
+    );
+    if (byName) return byName;
+  }
+  return null;
+};
 
 export const getStores = async (req, res) => {
   try {
@@ -12,13 +38,17 @@ export const getStores = async (req, res) => {
 
     if (getDBStatus()) {
       const query = {};
-      if (category && category !== 'all') query.category = category;
-      if (village) query.village = village;
+      if (category && category !== 'all') {
+        query.category = buildCaseInsensitiveRegex(category, true);
+      }
+      if (village && village !== 'all') {
+        query.village = buildCaseInsensitiveRegex(village);
+      }
       const stores = await Store.find(query);
       return res.json({ success: true, count: stores.length, stores });
     }
 
-    let result = [...storesCache];
+    let result = [...memoryStore.stores];
     if (category && category !== 'all') {
       result = result.filter((s) => s.category.toLowerCase() === category.toLowerCase());
     }
@@ -26,9 +56,9 @@ export const getStores = async (req, res) => {
       result = result.filter((s) => s.village.toLowerCase().includes(village.toLowerCase()));
     }
 
-    res.json({ success: true, count: result.length, stores: result });
+    return res.json({ success: true, count: result.length, stores: result });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -37,69 +67,85 @@ export const getStoreById = async (req, res) => {
     const { id } = req.params;
 
     if (getDBStatus()) {
+      if (!isValidObjectId(id)) {
+        return res.status(404).json({ success: false, message: 'Store not found' });
+      }
       const store = await Store.findById(id);
       if (!store) return res.status(404).json({ success: false, message: 'Store not found' });
-      const products = await Product.find({ storeId: id });
+      const products = await Product.find({ storeId: store._id });
       return res.json({ success: true, store, products });
     }
 
-    const store = storesCache.find((s) => s.id === id);
+    const store = memoryStore.stores.find((s) => s.id === id);
     if (!store) return res.status(404).json({ success: false, message: 'Store not found' });
-    const products = productsCache.filter((p) => p.storeId === id);
+    const products = memoryStore.products.filter((p) => p.storeId === id);
 
-    res.json({ success: true, store, products });
+    return res.json({ success: true, store, products });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
 export const getProducts = async (req, res) => {
   try {
-    const { category, search, storeId } = req.query;
+    const { category, search, storeId, storeName } = req.query;
 
     if (getDBStatus()) {
       const query = {};
-      if (category && category !== 'all') query.category = category;
-      if (storeId) query.storeId = storeId;
+      if (category && category !== 'all') {
+        query.category = buildCaseInsensitiveRegex(category, true);
+      }
+      if (storeId && isValidObjectId(storeId)) {
+        query.storeId = storeId;
+      }
+      if (storeName && storeName.trim()) {
+        query.storeName = buildCaseInsensitiveRegex(storeName, true);
+      }
       if (search && search.trim()) {
-        const s = search.trim();
+        const searchRegex = buildCaseInsensitiveRegex(search);
         query.$or = [
-          { name: { $regex: s, $options: 'i' } },
-          { description: { $regex: s, $options: 'i' } },
-          { subcategory: { $regex: s, $options: 'i' } },
-          { storeName: { $regex: s, $options: 'i' } },
+          { name: searchRegex },
+          { description: searchRegex },
+          { subcategory: searchRegex },
+          { storeName: searchRegex },
         ];
       }
-      const products = await Product.find(query);
+      const products = await Product.find(query).sort({ createdAt: -1 });
       return res.json({ success: true, count: products.length, products });
     }
 
-    let result = [...productsCache];
+    let result = [...memoryStore.products];
     if (category && category !== 'all') {
       result = result.filter((p) => p.category.toLowerCase() === category.toLowerCase());
     }
     if (storeId) {
       result = result.filter((p) => p.storeId === storeId);
     }
+    if (storeName && storeName.trim()) {
+      const targetStore = storeName.trim().toLowerCase();
+      result = result.filter((p) => p.storeName?.toLowerCase() === targetStore);
+    }
     if (search && search.trim()) {
       const q = search.trim().toLowerCase();
-      result = result.filter((p) => 
-        p.name.toLowerCase().includes(q) || 
-        p.description?.toLowerCase().includes(q) ||
-        p.subcategory?.toLowerCase().includes(q) ||
-        p.storeName?.toLowerCase().includes(q)
+      result = result.filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.description?.toLowerCase().includes(q) ||
+          p.subcategory?.toLowerCase().includes(q) ||
+          p.storeName?.toLowerCase().includes(q)
       );
     }
 
-    res.json({ success: true, count: result.length, products: result });
+    return res.json({ success: true, count: result.length, products: result });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
 export const getSearchSuggestions = async (req, res) => {
   try {
-    const q = (req.query.q || '').trim().toLowerCase();
+    const rawQ = (req.query.q || '').trim();
+    const q = rawQ.toLowerCase();
     const popularSearches = [
       'Shudh Ghee Thali',
       'Paneer Butter Masala',
@@ -126,20 +172,13 @@ export const getSearchSuggestions = async (req, res) => {
     }
 
     if (getDBStatus()) {
+      const regex = buildCaseInsensitiveRegex(rawQ);
       const productMatches = await Product.find({
-        $or: [
-          { name: { $regex: q, $options: 'i' } },
-          { subcategory: { $regex: q, $options: 'i' } },
-          { description: { $regex: q, $options: 'i' } },
-        ],
+        $or: [{ name: regex }, { subcategory: regex }, { description: regex }],
       }).limit(5);
 
       const storeMatches = await Store.find({
-        $or: [
-          { name: { $regex: q, $options: 'i' } },
-          { category: { $regex: q, $options: 'i' } },
-          { description: { $regex: q, $options: 'i' } },
-        ],
+        $or: [{ name: regex }, { category: regex }, { description: regex }],
       }).limit(3);
 
       const suggestions = [
@@ -160,8 +199,7 @@ export const getSearchSuggestions = async (req, res) => {
       });
     }
 
-    // In-memory fallback
-    const productMatches = productsCache
+    const productMatches = memoryStore.products
       .filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
@@ -170,7 +208,7 @@ export const getSearchSuggestions = async (req, res) => {
       )
       .slice(0, 5);
 
-    const storeMatches = storesCache
+    const storeMatches = memoryStore.stores
       .filter(
         (s) =>
           s.name.toLowerCase().includes(q) ||
@@ -187,7 +225,7 @@ export const getSearchSuggestions = async (req, res) => {
       ]),
     ].slice(0, 6);
 
-    res.json({
+    return res.json({
       success: true,
       query: q,
       popularSearches,
@@ -196,28 +234,81 @@ export const getSearchSuggestions = async (req, res) => {
       stores: storeMatches,
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
 export const createProduct = async (req, res) => {
   try {
-    const { name, storeName, category, subcategory, price, originalPrice, unit, description, isVeg } = req.body;
+    const {
+      name,
+      storeId,
+      storeName: bodyStoreName,
+      category,
+      subcategory,
+      price,
+      originalPrice,
+      unit,
+      description,
+      image,
+      isVeg,
+      inStock,
+    } = req.body;
 
-    if (!name || !price || !category) {
-      return res.status(400).json({ success: false, message: 'Please provide name, price, and category' });
+    if (!name || !String(name).trim() || price === undefined || !category) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide item name, price, and category.',
+      });
     }
+
+    const numericPrice = Number(price);
+    if (Number.isNaN(numericPrice) || numericPrice <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Price must be a valid positive number.',
+      });
+    }
+
+    const normalizedCategory = String(category).trim().toLowerCase();
+    if (!VALID_PRODUCT_CATEGORIES.includes(normalizedCategory)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid category. Must be one of: ${VALID_PRODUCT_CATEGORIES.join(', ')}.`,
+      });
+    }
+
+    const targetStoreName =
+      req.user?.role === 'vendor'
+        ? req.user.storeName || bodyStoreName
+        : bodyStoreName || req.user?.storeName || 'Sharma Ji Ka Mess & Dhaba';
+
+    if (!targetStoreName) {
+      return res.status(400).json({
+        success: false,
+        message: 'No store assigned to this vendor account.',
+      });
+    }
+
+    const matchedStore = await resolveStoreForProduct(targetStoreName, storeId);
+    const resolvedOriginalPrice =
+      originalPrice && !Number.isNaN(Number(originalPrice)) && Number(originalPrice) >= numericPrice
+        ? Number(originalPrice)
+        : numericPrice;
 
     if (getDBStatus()) {
       const newProd = await Product.create({
-        name,
-        storeName: storeName || 'My Village Shop',
-        category,
-        subcategory: subcategory || 'General',
-        price: Number(price),
-        originalPrice: originalPrice ? Number(originalPrice) : Number(price),
-        unit: unit || '1 item',
-        description: description || '',
+        name: String(name).trim(),
+        storeId: matchedStore?._id || null,
+        storeName: matchedStore?.name || targetStoreName.trim(),
+        category: normalizedCategory,
+        subcategory: subcategory ? String(subcategory).trim() : 'General',
+        price: numericPrice,
+        originalPrice: resolvedOriginalPrice,
+        unit: unit ? String(unit).trim() : '1 item',
+        description: description ? String(description).trim() : '',
+        image: image ? String(image).trim() : '',
+        inStock: inStock !== false,
         isVeg: isVeg !== false,
       });
       return res.status(201).json({ success: true, product: newProd });
@@ -225,24 +316,24 @@ export const createProduct = async (req, res) => {
 
     const newProd = {
       id: `prod-${Date.now()}`,
-      name,
-      storeId: 'store-1',
-      storeName: storeName || 'Sharma Ji Ka Mess & Dhaba',
-      category,
-      subcategory: subcategory || 'General',
-      price: Number(price),
-      originalPrice: originalPrice ? Number(originalPrice) : Number(price) + 15,
-      unit: unit || '1 item',
-      description: description || 'Fresh locally provided item',
-      image: 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=400&auto=format&fit=crop&q=80',
-      inStock: true,
+      name: String(name).trim(),
+      storeId: matchedStore?.id || storeId || 'store-1',
+      storeName: matchedStore?.name || targetStoreName.trim(),
+      category: normalizedCategory,
+      subcategory: subcategory ? String(subcategory).trim() : 'General',
+      price: numericPrice,
+      originalPrice: resolvedOriginalPrice,
+      unit: unit ? String(unit).trim() : '1 item',
+      description: description ? String(description).trim() : 'Fresh locally provided item',
+      image: image ? String(image).trim() : '',
+      inStock: inStock !== false,
       isVeg: isVeg !== false,
     };
 
-    productsCache.unshift(newProd);
-    res.status(201).json({ success: true, product: newProd });
+    memoryStore.products.unshift(newProd);
+    return res.status(201).json({ success: true, product: newProd });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -251,20 +342,171 @@ export const toggleProductStock = async (req, res) => {
     const { id } = req.params;
 
     if (getDBStatus()) {
+      if (!isValidObjectId(id)) {
+        return res.status(404).json({ success: false, message: 'Product not found' });
+      }
       const product = await Product.findById(id);
       if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
+
+      if (
+        req.user?.role === 'vendor' &&
+        req.user.storeName &&
+        product.storeName?.toLowerCase() !== req.user.storeName.toLowerCase()
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: 'You can only update inventory belonging to your own store.',
+        });
+      }
+
       product.inStock = !product.inStock;
       await product.save();
       return res.json({ success: true, product });
     }
 
-    const product = productsCache.find((p) => p.id === id);
+    const product = memoryStore.products.find((p) => p.id === id);
     if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
-    product.inStock = !product.inStock;
 
-    res.json({ success: true, product });
+    if (
+      req.user?.role === 'vendor' &&
+      req.user.storeName &&
+      product.storeName?.toLowerCase() !== req.user.storeName.toLowerCase()
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'You can only update inventory belonging to your own store.',
+      });
+    }
+
+    product.inStock = !product.inStock;
+    return res.json({ success: true, product });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const updateProduct = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, category, subcategory, price, originalPrice, unit, description, image, inStock, isVeg } =
+      req.body;
+
+    if (price !== undefined && (Number.isNaN(Number(price)) || Number(price) <= 0)) {
+      return res.status(400).json({ success: false, message: 'Price must be greater than 0.' });
+    }
+    if (category && !VALID_PRODUCT_CATEGORIES.includes(String(category).toLowerCase())) {
+      return res.status(400).json({ success: false, message: 'Invalid product category.' });
+    }
+
+    if (getDBStatus()) {
+      if (!isValidObjectId(id)) {
+        return res.status(404).json({ success: false, message: 'Product not found' });
+      }
+      const product = await Product.findById(id);
+      if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
+
+      if (
+        req.user?.role === 'vendor' &&
+        req.user.storeName &&
+        product.storeName?.toLowerCase() !== req.user.storeName.toLowerCase()
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: 'You can only edit products belonging to your own store.',
+        });
+      }
+
+      if (name !== undefined) product.name = String(name).trim();
+      if (category !== undefined) product.category = String(category).toLowerCase();
+      if (subcategory !== undefined) product.subcategory = String(subcategory).trim();
+      if (price !== undefined) product.price = Number(price);
+      if (originalPrice !== undefined) product.originalPrice = Number(originalPrice);
+      if (unit !== undefined) product.unit = String(unit).trim();
+      if (description !== undefined) product.description = String(description).trim();
+      if (image !== undefined) product.image = String(image).trim();
+      if (inStock !== undefined) product.inStock = Boolean(inStock);
+      if (isVeg !== undefined) product.isVeg = Boolean(isVeg);
+
+      await product.save();
+      return res.json({ success: true, product });
+    }
+
+    const product = memoryStore.products.find((p) => p.id === id);
+    if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
+
+    if (
+      req.user?.role === 'vendor' &&
+      req.user.storeName &&
+      product.storeName?.toLowerCase() !== req.user.storeName.toLowerCase()
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'You can only edit products belonging to your own store.',
+      });
+    }
+
+    if (name !== undefined) product.name = String(name).trim();
+    if (category !== undefined) product.category = String(category).toLowerCase();
+    if (subcategory !== undefined) product.subcategory = String(subcategory).trim();
+    if (price !== undefined) product.price = Number(price);
+    if (originalPrice !== undefined) product.originalPrice = Number(originalPrice);
+    if (unit !== undefined) product.unit = String(unit).trim();
+    if (description !== undefined) product.description = String(description).trim();
+    if (image !== undefined) product.image = String(image).trim();
+    if (inStock !== undefined) product.inStock = Boolean(inStock);
+    if (isVeg !== undefined) product.isVeg = Boolean(isVeg);
+
+    return res.json({ success: true, product });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const deleteProduct = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (getDBStatus()) {
+      if (!isValidObjectId(id)) {
+        return res.status(404).json({ success: false, message: 'Product not found' });
+      }
+      const product = await Product.findById(id);
+      if (!product) return res.status(404).json({ success: false, message: 'Product not found' });
+
+      if (
+        req.user?.role === 'vendor' &&
+        req.user.storeName &&
+        product.storeName?.toLowerCase() !== req.user.storeName.toLowerCase()
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: 'You can only delete products belonging to your own store.',
+        });
+      }
+
+      await product.deleteOne();
+      return res.json({ success: true, message: 'Product deleted successfully.' });
+    }
+
+    const index = memoryStore.products.findIndex((p) => p.id === id);
+    if (index === -1) return res.status(404).json({ success: false, message: 'Product not found' });
+
+    const product = memoryStore.products[index];
+    if (
+      req.user?.role === 'vendor' &&
+      req.user.storeName &&
+      product.storeName?.toLowerCase() !== req.user.storeName.toLowerCase()
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'You can only delete products belonging to your own store.',
+      });
+    }
+
+    memoryStore.products.splice(index, 1);
+    return res.json({ success: true, message: 'Product deleted successfully.' });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -272,33 +514,72 @@ export const bulkCreateProducts = async (req, res) => {
   try {
     const { products } = req.body;
     if (!products || !Array.isArray(products) || products.length === 0) {
-      return res.status(400).json({ success: false, message: 'Please provide an array of products' });
+      return res.status(400).json({ success: false, message: 'Please provide an array of products.' });
+    }
+
+    const sanitizedItems = [];
+    for (const item of products) {
+      const name = item?.name ? String(item.name).trim() : '';
+      const numericPrice = Number(item?.price);
+      const rawCat = String(item?.category || 'food').trim().toLowerCase();
+      const category = VALID_PRODUCT_CATEGORIES.includes(rawCat) ? rawCat : 'food';
+
+      if (!name || Number.isNaN(numericPrice) || numericPrice <= 0) {
+        continue;
+      }
+
+      const targetStoreName =
+        req.user?.role === 'vendor'
+          ? req.user.storeName || item.storeName
+          : item.storeName || req.user?.storeName || 'Sharma Ji Ka Mess & Dhaba';
+
+      const matchedStore = await resolveStoreForProduct(targetStoreName, item.storeId);
+      const origPrice =
+        item.originalPrice && !Number.isNaN(Number(item.originalPrice)) && Number(item.originalPrice) >= numericPrice
+          ? Number(item.originalPrice)
+          : numericPrice;
+
+      sanitizedItems.push({
+        name,
+        storeId: matchedStore?._id || matchedStore?.id || item.storeId || null,
+        storeName: matchedStore?.name || targetStoreName || 'Sharma Ji Ka Mess & Dhaba',
+        category,
+        subcategory: item.subcategory ? String(item.subcategory).trim() : 'General',
+        price: numericPrice,
+        originalPrice: origPrice,
+        unit: item.unit ? String(item.unit).trim() : '1 item',
+        description: item.description ? String(item.description).trim() : 'Authentic local item',
+        image: item.image ? String(item.image).trim() : '',
+        inStock: item.inStock !== false,
+        isVeg: item.isVeg !== false,
+      });
+    }
+
+    if (sanitizedItems.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'No valid products found. Each item requires a valid name and positive price.',
+      });
     }
 
     if (getDBStatus()) {
-      const created = await Product.insertMany(products);
+      const dbDocs = sanitizedItems.map(({ storeId, ...rest }) => ({
+        ...rest,
+        storeId: storeId && isValidObjectId(storeId) ? storeId : null,
+      }));
+      const created = await Product.insertMany(dbDocs);
       return res.status(201).json({ success: true, count: created.length, products: created });
     }
 
-    const added = products.map((item, index) => ({
+    const added = sanitizedItems.map((item, index) => ({
       id: `prod-${Date.now()}-${index}`,
-      name: item.name,
+      ...item,
       storeId: item.storeId || 'store-1',
-      storeName: item.storeName || 'Sharma Ji Ka Mess & Dhaba',
-      category: item.category || 'food',
-      subcategory: item.subcategory || 'General',
-      price: Number(item.price) || 50,
-      originalPrice: item.originalPrice ? Number(item.originalPrice) : (Number(item.price) || 50) + 15,
-      unit: item.unit || '1 item',
-      description: item.description || 'Authentic local item',
-      image: item.image || 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=600&auto=format&fit=crop&q=80',
-      inStock: item.inStock !== false,
-      isVeg: item.isVeg !== false,
     }));
 
-    productsCache.unshift(...added);
-    res.status(201).json({ success: true, count: added.length, products: added });
+    memoryStore.products.unshift(...added);
+    return res.status(201).json({ success: true, count: added.length, products: added });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };

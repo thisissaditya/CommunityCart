@@ -1,8 +1,20 @@
+import crypto from 'crypto';
 import Order from '../models/Order.js';
-import { initialOrders } from '../seeds/seedData.js';
+import Product from '../models/Product.js';
 import { getDBStatus } from '../config/db.js';
+import { memoryStore } from '../config/memoryStore.js';
+import { buildCaseInsensitiveRegex, isValidObjectId } from '../utils/helpers.js';
 
-let ordersCache = [...initialOrders];
+const VALID_STATUSES = [
+  'Placed',
+  'Accepted',
+  'Preparing',
+  'Out for Delivery',
+  'Delivered',
+  'Cancelled',
+];
+const TERMINAL_STATUSES = ['Delivered', 'Cancelled'];
+const VALID_PAYMENT_METHODS = ['Cash on Delivery', 'UPI on Delivery'];
 
 const generateSmsMessage = (orderNumber, storeName, status, totalAmount, riderName = 'Raju') => {
   switch (status) {
@@ -23,59 +35,146 @@ const generateSmsMessage = (orderNumber, storeName, status, totalAmount, riderNa
   }
 };
 
+const generateUniqueOrderNumber = () => {
+  const rand = crypto.randomInt(10000, 99999);
+  return `ORD-${rand}`;
+};
+
+const findCatalogProduct = async (productId, name) => {
+  if (getDBStatus()) {
+    if (productId && isValidObjectId(productId)) {
+      const byId = await Product.findById(productId);
+      if (byId) return byId;
+    }
+    if (name) {
+      const byName = await Product.findOne({ name: buildCaseInsensitiveRegex(name, true) });
+      if (byName) return byName;
+    }
+    return null;
+  }
+
+  if (productId) {
+    const byId = memoryStore.products.find((p) => p.id === productId);
+    if (byId) return byId;
+  }
+  if (name) {
+    return memoryStore.products.find((p) => p.name.toLowerCase() === String(name).trim().toLowerCase()) || null;
+  }
+  return null;
+};
+
 export const createOrder = async (req, res) => {
   try {
-    const { 
-      customer, 
-      storeId, 
-      storeName, 
-      items, 
-      subtotal, 
-      deliveryFee, 
-      platformFee, 
-      totalAmount, 
-      paymentMethod, 
-      prescriptionUrl 
-    } = req.body;
+    const { customer, storeId, storeName, items, paymentMethod = 'Cash on Delivery', prescriptionUrl } =
+      req.body;
 
-    if (!items || !items.length) {
+    if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: 'Cart items are required to place an order.' });
     }
 
-    if (!customer || !customer.name || !customer.phone) {
-      return res.status(400).json({ success: false, message: 'Customer name and phone number are required.' });
+    if (!customer || !String(customer.name || '').trim() || !String(customer.phone || '').trim() || !String(customer.address || '').trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Customer name, phone number, and delivery address are required.',
+      });
     }
 
-    const orderNumber = `ORD-${Math.floor(10000 + Math.random() * 90000)}`;
-    const calcSubtotal = subtotal || items.reduce((acc, it) => acc + it.price * it.quantity, 0);
-    const calcDelivery = deliveryFee !== undefined ? deliveryFee : (calcSubtotal > 150 ? 0 : 15);
-    const calcPlatform = platformFee !== undefined ? platformFee : 2;
-    const calcTotal = totalAmount || (calcSubtotal + calcDelivery + calcPlatform);
+    if (!VALID_PAYMENT_METHODS.includes(paymentMethod)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid payment method. Must be one of: ${VALID_PAYMENT_METHODS.join(', ')}.`,
+      });
+    }
 
+    const resolvedItems = [];
+    let resolvedStoreName = storeName ? String(storeName).trim() : '';
+    let resolvedStoreId = storeId ? String(storeId).trim() : '';
+
+    for (const rawItem of items) {
+      const qty = Number(rawItem.quantity);
+      if (!Number.isInteger(qty) || qty < 1) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid quantity for item "${rawItem.name || 'unknown'}".`,
+        });
+      }
+
+      const catalogItem = await findCatalogProduct(rawItem.id || rawItem.productId, rawItem.name);
+      if (catalogItem && catalogItem.inStock === false) {
+        return res.status(400).json({
+          success: false,
+          message: `"${catalogItem.name}" is currently out of stock.`,
+        });
+      }
+
+      const itemPrice = catalogItem ? Number(catalogItem.price) : Number(rawItem.price);
+      if (Number.isNaN(itemPrice) || itemPrice <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid price for item "${rawItem.name || 'unknown'}".`,
+        });
+      }
+
+      if (catalogItem) {
+        if (!resolvedStoreName) resolvedStoreName = catalogItem.storeName;
+        if (!resolvedStoreId && catalogItem.storeId) resolvedStoreId = String(catalogItem.storeId);
+        if (
+          resolvedStoreName &&
+          catalogItem.storeName &&
+          catalogItem.storeName.toLowerCase() !== resolvedStoreName.toLowerCase()
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: 'All items in a single order must belong to the same store.',
+          });
+        }
+      }
+
+      resolvedItems.push({
+        productId: catalogItem
+          ? String(catalogItem._id || catalogItem.id)
+          : String(rawItem.id || rawItem.productId || `prod-${Date.now()}`),
+        name: catalogItem ? catalogItem.name : String(rawItem.name).trim(),
+        price: itemPrice,
+        quantity: qty,
+        unit: (catalogItem ? catalogItem.unit : rawItem.unit) || '1 item',
+        category: (catalogItem ? catalogItem.category : rawItem.category) || 'food',
+        isVeg: catalogItem ? catalogItem.isVeg !== false : rawItem.isVeg !== false,
+        image: (catalogItem ? catalogItem.image : rawItem.image) || '',
+      });
+    }
+
+    const hasPharmacyItems = resolvedItems.some((it) => it.category === 'pharmacy');
+    if (hasPharmacyItems && !prescriptionUrl) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid medical prescription is required for pharmacy orders.',
+      });
+    }
+
+    const calcSubtotal = resolvedItems.reduce((acc, it) => acc + it.price * it.quantity, 0);
+    const calcDelivery = calcSubtotal > 150 ? 0 : 15;
+    const calcPlatform = 2;
+    const calcTotal = calcSubtotal + calcDelivery + calcPlatform;
+
+    const finalStoreName = resolvedStoreName || 'Sharma Ji Ka Mess & Dhaba';
+    const orderNumber = generateUniqueOrderNumber();
     const initialStatus = 'Placed';
-    const smsText = generateSmsMessage(orderNumber, storeName || 'Local Village Store', initialStatus, calcTotal);
+    const smsText = generateSmsMessage(orderNumber, finalStoreName, initialStatus, calcTotal);
+    const customerEmail = (req.user?.email || customer.email || 'guest@rampur.in').toLowerCase();
 
     const orderPayload = {
       orderNumber,
       customer: {
-        name: customer.name,
-        phone: customer.phone,
-        email: customer.email || 'guest@rampur.in',
-        address: customer.address || 'Village Center, Rampur',
-        village: customer.village || 'Rampur Panchayat',
+        name: String(customer.name).trim(),
+        phone: String(customer.phone).trim(),
+        email: customerEmail,
+        address: String(customer.address).trim(),
+        village: String(customer.village || req.user?.village || 'Rampur Panchayat').trim(),
       },
-      storeId: storeId || 'store-1',
-      storeName: storeName || 'Sharma Ji Ka Mess & Dhaba',
-      items: items.map(it => ({
-        productId: it.id || it.productId || `prod-${Date.now()}`,
-        name: it.name,
-        price: Number(it.price),
-        quantity: Number(it.quantity) || 1,
-        unit: it.unit || '1 item',
-        category: it.category || 'food',
-        isVeg: it.isVeg !== false,
-        image: it.image || 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=600&auto=format&fit=crop&q=80',
-      })),
+      storeId: resolvedStoreId || 'store-1',
+      storeName: finalStoreName,
+      items: resolvedItems,
       subtotal: calcSubtotal,
       deliveryFee: calcDelivery,
       platformFee: calcPlatform,
@@ -85,16 +184,16 @@ export const createOrder = async (req, res) => {
         {
           status: initialStatus,
           timestamp: new Date(),
-          note: `Order placed via ${paymentMethod || 'Cash on Delivery'}`,
+          note: `Order placed via ${paymentMethod}`,
         },
       ],
       prescriptionUrl: prescriptionUrl || null,
-      paymentMethod: paymentMethod || 'Cash on Delivery',
+      paymentMethod,
       paymentStatus: 'Pending',
       smsNotification: {
         sent: true,
         lastMessage: smsText,
-        recipientPhone: customer.phone,
+        recipientPhone: String(customer.phone).trim(),
         timestamp: new Date(),
       },
     };
@@ -111,29 +210,44 @@ export const createOrder = async (req, res) => {
       updatedAt: new Date().toISOString(),
     };
 
-    ordersCache.unshift(mockOrder);
+    memoryStore.orders.unshift(mockOrder);
     return res.status(201).json({ success: true, order: mockOrder });
   } catch (error) {
     console.error('Error creating order:', error);
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
 export const getUserOrders = async (req, res) => {
   try {
     const { email } = req.params;
+    if (!email) {
+      return res.status(400).json({ success: false, message: 'Customer email is required.' });
+    }
+
+    if (
+      req.user.role !== 'admin' &&
+      req.user.email.toLowerCase() !== email.trim().toLowerCase()
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are only authorized to view your own orders.',
+      });
+    }
 
     if (getDBStatus()) {
-      const orders = await Order.find({ 'customer.email': email }).sort({ createdAt: -1 });
+      const orders = await Order.find({
+        'customer.email': buildCaseInsensitiveRegex(email, true),
+      }).sort({ createdAt: -1 });
       return res.json({ success: true, count: orders.length, orders });
     }
 
-    const userOrders = ordersCache.filter(
-      (o) => o.customer?.email?.toLowerCase() === email?.toLowerCase()
+    const userOrders = memoryStore.orders.filter(
+      (o) => o.customer?.email?.toLowerCase() === email.trim().toLowerCase()
     );
-    res.json({ success: true, count: userOrders.length, orders: userOrders });
+    return res.json({ success: true, count: userOrders.length, orders: userOrders });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -141,23 +255,40 @@ export const getVendorOrders = async (req, res) => {
   try {
     const { storeName } = req.params;
 
+    if (
+      req.user.role === 'vendor' &&
+      req.user.storeName &&
+      storeName &&
+      storeName !== 'all' &&
+      req.user.storeName.toLowerCase() !== storeName.trim().toLowerCase()
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'You are only authorized to view orders for your assigned store.',
+      });
+    }
+
+    const effectiveStore =
+      req.user.role === 'vendor' && req.user.storeName ? req.user.storeName : storeName;
+
     if (getDBStatus()) {
-      const query = storeName && storeName !== 'all' 
-        ? { storeName: { $regex: storeName, $options: 'i' } }
-        : {};
+      const query =
+        effectiveStore && effectiveStore !== 'all'
+          ? { storeName: buildCaseInsensitiveRegex(effectiveStore) }
+          : {};
       const orders = await Order.find(query).sort({ createdAt: -1 });
       return res.json({ success: true, count: orders.length, orders });
     }
 
-    let vendorOrders = [...ordersCache];
-    if (storeName && storeName !== 'all') {
+    let vendorOrders = [...memoryStore.orders];
+    if (effectiveStore && effectiveStore !== 'all') {
       vendorOrders = vendorOrders.filter((o) =>
-        o.storeName?.toLowerCase().includes(storeName.toLowerCase())
+        o.storeName?.toLowerCase().includes(effectiveStore.trim().toLowerCase())
       );
     }
-    res.json({ success: true, count: vendorOrders.length, orders: vendorOrders });
+    return res.json({ success: true, count: vendorOrders.length, orders: vendorOrders });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -168,9 +299,9 @@ export const getAllOrders = async (req, res) => {
       return res.json({ success: true, count: orders.length, orders });
     }
 
-    res.json({ success: true, count: ordersCache.length, orders: ordersCache });
+    return res.json({ success: true, count: memoryStore.orders.length, orders: memoryStore.orders });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -179,64 +310,88 @@ export const updateOrderStatus = async (req, res) => {
     const { id } = req.params;
     const { status, note, riderName } = req.body;
 
-    const validStatuses = ['Placed', 'Accepted', 'Preparing', 'Out for Delivery', 'Delivered', 'Cancelled'];
-    if (!validStatuses.includes(status)) {
-      return res.status(400).json({ success: false, message: `Invalid status. Must be one of: ${validStatuses.join(', ')}` });
-    }
-
-    if (getDBStatus()) {
-      const order = await Order.findById(id);
-      if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
-
-      order.status = status;
-      order.statusHistory.push({
-        status,
-        timestamp: new Date(),
-        note: note || `Status changed to ${status}`,
+    if (!VALID_STATUSES.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status. Must be one of: ${VALID_STATUSES.join(', ')}`,
       });
-
-      const smsText = generateSmsMessage(order.orderNumber, order.storeName, status, order.totalAmount, riderName);
-      order.smsNotification = {
-        sent: true,
-        lastMessage: smsText,
-        recipientPhone: order.customer.phone,
-        timestamp: new Date(),
-      };
-
-      if (status === 'Delivered') {
-        order.paymentStatus = 'Completed';
-      }
-
-      await order.save();
-      return res.json({ success: true, order });
     }
 
-    const order = ordersCache.find((o) => o.id === id || o._id === id || o.orderNumber === id);
-    if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+    let order = null;
+    if (getDBStatus()) {
+      if (isValidObjectId(id)) {
+        order = await Order.findById(id);
+      } else {
+        order = await Order.findOne({ orderNumber: id });
+      }
+    } else {
+      order = memoryStore.orders.find((o) => o.id === id || o._id === id || o.orderNumber === id);
+    }
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+
+    // Role & ownership authorization
+    if (req.user.role === 'citizen') {
+      const isOwner = order.customer?.email?.toLowerCase() === req.user.email.toLowerCase();
+      if (!isOwner || status !== 'Cancelled' || order.status !== 'Placed') {
+        return res.status(403).json({
+          success: false,
+          message: 'Citizens can only cancel their own orders before acceptance.',
+        });
+      }
+    } else if (req.user.role === 'vendor') {
+      if (
+        req.user.storeName &&
+        order.storeName?.toLowerCase() !== req.user.storeName.toLowerCase()
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: 'You can only update orders belonging to your own store.',
+        });
+      }
+    }
+
+    if (TERMINAL_STATUSES.includes(order.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot change status of an order that is already ${order.status}.`,
+      });
+    }
 
     order.status = status;
     if (!order.statusHistory) order.statusHistory = [];
     order.statusHistory.push({
       status,
-      timestamp: new Date().toISOString(),
+      timestamp: getDBStatus() ? new Date() : new Date().toISOString(),
       note: note || `Status changed to ${status}`,
     });
 
-    const smsText = generateSmsMessage(order.orderNumber, order.storeName, status, order.totalAmount, riderName);
+    const smsText = generateSmsMessage(
+      order.orderNumber,
+      order.storeName,
+      status,
+      order.totalAmount,
+      riderName
+    );
     order.smsNotification = {
       sent: true,
       lastMessage: smsText,
       recipientPhone: order.customer?.phone,
-      timestamp: new Date().toISOString(),
+      timestamp: getDBStatus() ? new Date() : new Date().toISOString(),
     };
 
     if (status === 'Delivered') {
       order.paymentStatus = 'Completed';
     }
 
-    res.json({ success: true, order });
+    if (getDBStatus()) {
+      await order.save();
+    }
+
+    return res.json({ success: true, order });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
-

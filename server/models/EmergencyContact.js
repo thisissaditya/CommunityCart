@@ -19,6 +19,10 @@ const emergencyContactSchema = new mongoose.Schema(
       enum: ['Medical', 'Police', 'Disaster', 'Gram Panchayat', 'Animal Care'],
       default: 'Medical',
     },
+    village: {
+      type: String,
+      default: 'All',
+    },
     is24x7: {
       type: Boolean,
       default: true,

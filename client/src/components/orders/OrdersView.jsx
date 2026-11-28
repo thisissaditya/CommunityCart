@@ -1,92 +1,85 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
 import { fetchUserOrdersApi, updateOrderStatusApi } from '../../services/api';
-import { 
-  Package, 
-  Clock, 
-  CheckCircle2, 
-  Truck, 
-  ChefHat, 
-  Phone, 
-  MapPin, 
-  RefreshCw, 
-  MessageSquare, 
-  ChevronRight, 
+import {
+  Package,
+  CheckCircle2,
+  Truck,
+  ChefHat,
+  Phone,
+  MapPin,
+  RefreshCw,
+  MessageSquare,
   ShoppingBag,
+  ChevronDown,
   AlertCircle,
-  Sparkles
+  LogIn,
+  FileText,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 
 const STATUS_STEPS = [
-  { key: 'Placed', label: 'Order Placed', desc: 'Sent to shopkeeper' },
-  { key: 'Accepted', label: 'Accepted', desc: 'Store confirmed' },
-  { key: 'Preparing', label: 'Cooking & Packing', desc: 'Freshly prepared' },
-  { key: 'Out for Delivery', label: 'Out for Delivery', desc: 'Rider en route' },
-  { key: 'Delivered', label: 'Delivered', desc: 'Handed over at doorstep' },
+  { key: 'Placed', label: 'Placed' },
+  { key: 'Accepted', label: 'Accepted' },
+  { key: 'Preparing', label: 'Preparing' },
+  { key: 'Out for Delivery', label: 'Out for Delivery' },
+  { key: 'Delivered', label: 'Delivered' },
 ];
 
+const getStepIndex = (status) => {
+  const idx = STATUS_STEPS.findIndex((s) => s.key === status);
+  return idx >= 0 ? idx : 0;
+};
+
 export const OrdersView = () => {
-  const { currentUser, setActiveTab, triggerSmsAlert, showToast, orderRefreshKey } = useApp();
+  const { currentUser, setActiveTab, setIsAuthModalOpen, orderRefreshKey, showToast, refreshOrders } = useApp();
   const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('all'); // 'all' | 'active' | 'delivered'
-  const [simulatingId, setSimulatingId] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [expandedIds, setExpandedIds] = useState({});
+  const [cancellingId, setCancellingId] = useState(null);
 
-  const loadOrders = async () => {
-    setLoading(true);
-    const email = currentUser?.email || 'aditya@example.com';
-    const data = await fetchUserOrdersApi(email);
-    setOrders(data);
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    loadOrders();
-  }, [currentUser, orderRefreshKey]);
-
-  const getStepIndex = (status) => {
-    switch (status) {
-      case 'Placed': return 0;
-      case 'Accepted': return 1;
-      case 'Preparing': return 2;
-      case 'Out for Delivery': return 3;
-      case 'Delivered': return 4;
-      default: return 0;
+  const handleCancelOrder = async (orderId) => {
+    if (!window.confirm('Are you sure you want to cancel this order?')) return;
+    setCancellingId(orderId);
+    const res = await updateOrderStatusApi(orderId, 'Cancelled', 'Cancelled by customer');
+    setCancellingId(null);
+    if (res.success) {
+      showToast('Order cancelled.');
+      refreshOrders();
+    } else {
+      showToast(res.message || 'Failed to cancel order.', 'error');
     }
   };
 
-  const getNextStatus = (currentStatus) => {
-    switch (currentStatus) {
-      case 'Placed': return 'Accepted';
-      case 'Accepted': return 'Preparing';
-      case 'Preparing': return 'Out for Delivery';
-      case 'Out for Delivery': return 'Delivered';
-      default: return null;
-    }
-  };
-
-  const handleSimulateNextStep = async (order) => {
-    const nextStatus = getNextStatus(order.status);
-    if (!nextStatus) {
-      showToast('Order is already delivered!', 'info');
+  const loadOrders = useCallback(async () => {
+    if (!currentUser?.email) {
+      setOrders([]);
+      setErrorMsg('');
+      setLoading(false);
       return;
     }
 
-    setSimulatingId(order.id);
-    const res = await updateOrderStatusApi(order.id, nextStatus, `Live update simulated via platform`, 'Raju Rider');
-    setSimulatingId(null);
+    setLoading(true);
+    setErrorMsg('');
+    const res = await fetchUserOrdersApi(currentUser.email);
+    setLoading(false);
 
-    if (res.success && res.order) {
-      setOrders(prev => prev.map(o => (o.id === order.id ? { ...res.order, id: res.order._id || res.order.id } : o)));
-      showToast(`Order status updated to "${nextStatus}"!`);
-
-      // Trigger visual SMS alert toast
-      triggerSmsAlert({
-        phone: order.customer?.phone || '+91 98765 43210',
-        title: `Order Update: ${nextStatus}`,
-        message: res.order.smsNotification?.lastMessage || `Order #${order.orderNumber} is now ${nextStatus}`,
-      });
+    if (res.success) {
+      setOrders(res.orders);
+    } else {
+      setOrders([]);
+      setErrorMsg(res.message || 'Unable to load your orders.');
     }
+  }, [currentUser?.email]);
+
+  useEffect(() => {
+    loadOrders();
+  }, [loadOrders, orderRefreshKey]);
+
+  const toggleExpand = (id) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const filteredOrders = orders.filter((o) => {
@@ -95,336 +88,369 @@ export const OrdersView = () => {
     return true;
   });
 
+  if (!currentUser) {
+    return (
+      <div className="py-12">
+        <div className="bg-white rounded-3xl p-10 text-center border border-slate-200 max-w-md mx-auto shadow-sm">
+          <Truck size={44} className="text-primary mx-auto mb-3" />
+          <h3 className="text-xl font-bold text-slate-900 mb-1.5">Sign in to view your orders</h3>
+          <p className="text-sm text-slate-500 mb-5">
+            Track active deliveries, view itemized bills, and review your past orders.
+          </p>
+          <button
+            type="button"
+            className="btn-primary mx-auto"
+            onClick={() => setIsAuthModalOpen(true)}
+          >
+            <LogIn size={16} />
+            <span>Sign In</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div style={{ padding: '1.5rem 0 3.5rem 0' }}>
+    <div className="py-6 pb-14">
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
+      <div className="flex items-center justify-between flex-wrap gap-4 mb-6">
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <div style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '10px',
-              background: 'var(--primary-100)',
-              color: 'var(--primary)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}>
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-primary-100 text-primary flex items-center justify-center">
               <Truck size={20} />
             </div>
-            <h2 style={{ fontSize: '1.75rem', color: 'var(--slate-900)' }}>My Orders & Deliveries</h2>
+            <h2 className="text-2xl font-bold text-slate-900">My Orders &amp; Deliveries</h2>
           </div>
-          <p style={{ color: 'var(--slate-500)', fontSize: '0.9rem', marginTop: '0.25rem' }}>
-            Live status tracking with simulated rural SMS alerts for meals and groceries.
+          <p className="text-slate-500 text-sm mt-1">
+            Live order progress and itemized delivery summaries for {currentUser.name}.
           </p>
         </div>
 
-        <button 
-          className="btn-secondary" 
+        <button
+          type="button"
+          className="btn-secondary text-sm"
           onClick={loadOrders}
-          style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
+          disabled={loading}
         >
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          <span>Refresh Status</span>
+          <span>Refresh</span>
         </button>
       </div>
 
       {/* Filter Tabs */}
-      <div className="filter-tabs-row" style={{ marginBottom: '1.5rem' }}>
+      <div className="filter-tabs-row mb-6">
         <button
+          type="button"
           className={`filter-pill ${filter === 'all' ? 'active' : ''}`}
           onClick={() => setFilter('all')}
         >
           All Orders ({orders.length})
         </button>
         <button
+          type="button"
           className={`filter-pill ${filter === 'active' ? 'active' : ''}`}
           onClick={() => setFilter('active')}
         >
-          Active Tracking ({orders.filter(o => o.status !== 'Delivered' && o.status !== 'Cancelled').length})
+          Active ({orders.filter((o) => o.status !== 'Delivered' && o.status !== 'Cancelled').length})
         </button>
         <button
+          type="button"
           className={`filter-pill ${filter === 'delivered' ? 'active' : ''}`}
           onClick={() => setFilter('delivered')}
         >
-          Delivered Past Orders ({orders.filter(o => o.status === 'Delivered').length})
+          Delivered ({orders.filter((o) => o.status === 'Delivered').length})
         </button>
       </div>
 
+      {errorMsg && (
+        <div className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-between gap-4 text-sm text-red-800">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={18} className="text-red-600 flex-shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button type="button" onClick={loadOrders} className="btn-secondary text-xs py-1.5 px-3">
+            Retry
+          </button>
+        </div>
+      )}
+
       {loading ? (
-        <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--slate-400)' }}>
-          <RefreshCw size={32} className="animate-spin" style={{ margin: '0 auto 1rem' }} />
-          <p>Connecting to village database...</p>
+        <div className="py-12 text-center text-slate-400">
+          <RefreshCw size={28} className="animate-spin mx-auto mb-3" />
+          <p className="text-sm">Loading your orders...</p>
         </div>
       ) : filteredOrders.length === 0 ? (
-        <div style={{
-          background: '#ffffff',
-          borderRadius: 'var(--radius-lg)',
-          padding: '3rem 1.5rem',
-          textAlign: 'center',
-          border: '1px solid var(--slate-200)',
-          maxWidth: '520px',
-          margin: '0 auto'
-        }}>
-          <ShoppingBag size={48} color="var(--slate-300)" style={{ margin: '0 auto 1rem' }} />
-          <h3 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>No orders found in this category</h3>
-          <p style={{ color: 'var(--slate-500)', fontSize: '0.9rem', marginBottom: '1.5rem' }}>
-            Order fresh meals from Sharmaji Ka Dhaba, Apna Dhaba or groceries from local stores.
+        <div className="bg-white rounded-3xl p-10 text-center border border-slate-200 max-w-lg mx-auto">
+          <ShoppingBag size={44} className="text-slate-300 mx-auto mb-3" />
+          <h3 className="text-lg font-bold mb-1.5">No orders found</h3>
+          <p className="text-slate-500 text-sm mb-5">
+            Browse verified local stores in the marketplace to place your first order.
           </p>
-          <button className="btn-primary" onClick={() => setActiveTab('marketplace')}>
-            Explore Village Dhaba & Kirana Catalogue
+          <button
+            type="button"
+            className="btn-primary mx-auto"
+            onClick={() => setActiveTab('marketplace')}
+          >
+            Explore Marketplace
           </button>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+        <div className="flex flex-col gap-4">
           {filteredOrders.map((order) => {
             const currentStepIdx = getStepIndex(order.status);
-            const nextStatus = getNextStatus(order.status);
+            const isExpanded = Boolean(expandedIds[order.id]);
 
             return (
-              <div 
-                key={order.id} 
-                style={{
-                  background: '#ffffff',
-                  borderRadius: 'var(--radius-lg)',
-                  border: '1px solid var(--slate-200)',
-                  boxShadow: 'var(--shadow-sm)',
-                  overflow: 'hidden'
-                }}
+              <motion.div
+                key={order.id}
+                layout
+                className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
               >
-                {/* Order Top Bar */}
-                <div style={{
-                  padding: '1.25rem 1.5rem',
-                  borderBottom: '1px solid var(--slate-100)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '1rem',
-                  background: 'var(--slate-50)'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem', flexWrap: 'wrap' }}>
-                    <span style={{
-                      fontWeight: 800,
-                      fontSize: '0.95rem',
-                      background: '#0f172a',
-                      color: '#ffffff',
-                      padding: '0.3rem 0.75rem',
-                      borderRadius: '8px',
-                      letterSpacing: '0.04em'
-                    }}>
-                      {order.orderNumber}
+                {/* Top Summary */}
+                <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between flex-wrap gap-3 bg-slate-50">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="font-extrabold text-xs bg-slate-900 text-white px-2.5 py-1 rounded-md tracking-wide">
+                      {order.orderNumber || order.id}
                     </span>
                     <div>
-                      <h4 style={{ fontSize: '1.05rem', color: 'var(--slate-900)' }}>{order.storeName}</h4>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--slate-500)' }}>
-                        Placed on {new Date(order.createdAt).toLocaleDateString()} at {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </div>
+                      <h4 className="text-base font-bold text-slate-900">{order.storeName}</h4>
+                      {order.createdAt && (
+                        <div className="text-xs text-slate-500">
+                          {new Date(order.createdAt).toLocaleDateString()} at{' '}
+                          {new Date(order.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                    <span style={{
-                      padding: '0.35rem 0.85rem',
-                      borderRadius: '20px',
-                      fontSize: '0.8rem',
-                      fontWeight: 800,
-                      background: order.status === 'Delivered' 
-                        ? 'var(--emerald-100)' 
-                        : order.status === 'Out for Delivery' 
-                        ? '#ede9fe' 
-                        : 'var(--amber-100)',
-                      color: order.status === 'Delivered' 
-                        ? 'var(--emerald-800)' 
-                        : order.status === 'Out for Delivery' 
-                        ? '#6d28d9' 
-                        : 'var(--amber-800)'
-                    }}>
-                      ● {order.status.toUpperCase()}
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs font-extrabold ${
+                        order.status === 'Delivered'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : order.status === 'Cancelled'
+                          ? 'bg-red-100 text-red-800'
+                          : order.status === 'Out for Delivery'
+                          ? 'bg-violet-100 text-violet-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      • {order.status}
                     </span>
-
-                    <span style={{ fontWeight: 800, fontSize: '1.1rem', color: 'var(--slate-900)' }}>
+                    <span className="font-extrabold text-base text-slate-900">
                       ₹{order.totalAmount}
                     </span>
                   </div>
                 </div>
 
-                {/* Tracking Stepper Progress Bar */}
-                <div style={{ padding: '1.75rem 1.5rem', borderBottom: '1px solid var(--slate-100)' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.5rem', position: 'relative' }}>
-                    {STATUS_STEPS.map((step, idx) => {
-                      const isCompleted = idx <= currentStepIdx;
-                      const isCurrent = idx === currentStepIdx;
+                {/* Progress Stepper */}
+                {order.status !== 'Cancelled' && (
+                  <div className="px-5 py-5 border-b border-slate-100">
+                    <div className="grid grid-cols-5 gap-2 relative">
+                      {STATUS_STEPS.map((step, idx) => {
+                        const isCompleted = idx <= currentStepIdx;
+                        const isCurrent = idx === currentStepIdx;
 
-                      return (
-                        <div key={step.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', position: 'relative' }}>
-                          {/* Step Connector Line */}
-                          {idx > 0 && (
-                            <div style={{
-                              position: 'absolute',
-                              top: '16px',
-                              right: '50%',
-                              width: '100%',
-                              height: '4px',
-                              background: idx <= currentStepIdx ? 'var(--primary)' : 'var(--slate-200)',
-                              zIndex: 1
-                            }} />
-                          )}
-
-                          {/* Node Icon */}
-                          <div style={{
-                            width: '34px',
-                            height: '34px',
-                            borderRadius: '50%',
-                            background: isCurrent 
-                              ? 'var(--primary)' 
-                              : isCompleted 
-                              ? 'var(--emerald-600)' 
-                              : 'var(--slate-100)',
-                            color: isCompleted ? '#ffffff' : 'var(--slate-400)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            zIndex: 2,
-                            boxShadow: isCurrent ? '0 0 0 4px var(--primary-100)' : 'none',
-                            transition: 'all 0.3s ease'
-                          }}>
-                            {isCompleted && !isCurrent ? (
-                              <CheckCircle2 size={18} />
-                            ) : idx === 0 ? (
-                              <Package size={16} />
-                            ) : idx === 1 ? (
-                              <CheckCircle2 size={16} />
-                            ) : idx === 2 ? (
-                              <ChefHat size={16} />
-                            ) : idx === 3 ? (
-                              <Truck size={16} />
-                            ) : (
-                              <CheckCircle2 size={16} />
+                        return (
+                          <div
+                            key={step.key}
+                            className="flex flex-col items-center text-center relative"
+                          >
+                            {idx > 0 && (
+                              <div
+                                className="absolute top-4 right-1/2 w-full h-1 z-[1]"
+                                style={{
+                                  background:
+                                    idx <= currentStepIdx ? 'var(--primary)' : 'var(--slate-200)',
+                                }}
+                              />
                             )}
-                          </div>
-
-                          <div style={{ marginTop: '0.6rem' }}>
-                            <div style={{
-                              fontSize: '0.8rem',
-                              fontWeight: isCurrent ? 800 : isCompleted ? 700 : 500,
-                              color: isCurrent ? 'var(--primary)' : isCompleted ? 'var(--slate-900)' : 'var(--slate-400)'
-                            }}>
+                            <div
+                              className="w-8 h-8 rounded-full flex items-center justify-center z-[2] transition-all"
+                              style={{
+                                background: isCurrent
+                                  ? 'var(--primary)'
+                                  : isCompleted
+                                  ? 'var(--emerald-600)'
+                                  : 'var(--slate-100)',
+                                color: isCompleted ? '#ffffff' : 'var(--slate-400)',
+                                boxShadow: isCurrent ? '0 0 0 4px var(--primary-100)' : 'none',
+                              }}
+                            >
+                              {isCompleted && !isCurrent ? (
+                                <CheckCircle2 size={16} />
+                              ) : idx === 0 ? (
+                                <Package size={15} />
+                              ) : idx === 1 ? (
+                                <CheckCircle2 size={15} />
+                              ) : idx === 2 ? (
+                                <ChefHat size={15} />
+                              ) : idx === 3 ? (
+                                <Truck size={15} />
+                              ) : (
+                                <CheckCircle2 size={15} />
+                              )}
+                            </div>
+                            <div
+                              className={`mt-2 text-[11px] sm:text-xs ${
+                                isCurrent
+                                  ? 'font-extrabold text-primary'
+                                  : isCompleted
+                                  ? 'font-bold text-slate-900'
+                                  : 'font-medium text-slate-400'
+                              }`}
+                            >
                               {step.label}
                             </div>
-                            <div style={{ fontSize: '0.7rem', color: 'var(--slate-400)', marginTop: '0.1rem', display: 'none' }}>
-                              {step.desc}
-                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Items & Delivery Details Grid */}
-                <div style={{ padding: '1.25rem 1.5rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem' }}>
-                  {/* Ordered Items Preview */}
-                  <div>
-                    <h5 style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--slate-400)', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
-                      Ordered Items ({order.items?.length || 0})
-                    </h5>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                      {order.items?.map((item, i) => (
-                        <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                            <img 
-                              src={item.image || 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=100'} 
-                              alt={item.name} 
-                              style={{ width: '38px', height: '38px', borderRadius: '6px', objectFit: 'cover' }}
-                            />
-                            <div>
-                              <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--slate-800)' }}>
-                                {item.name}
-                              </div>
-                              <div style={{ fontSize: '0.75rem', color: 'var(--slate-400)' }}>
-                                Qty: {item.quantity} • {item.unit || '1 plate'}
-                              </div>
-                            </div>
-                          </div>
-                          <span style={{ fontSize: '0.86rem', fontWeight: 700 }}>
-                            ₹{item.price * item.quantity}
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
+                )}
 
-                  {/* Delivery Info & Rural SMS Notification Box */}
-                  <div>
-                    <h5 style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--slate-400)', textTransform: 'uppercase', marginBottom: '0.75rem' }}>
-                      Delivery & SMS Gateway
-                    </h5>
-                    
-                    <div style={{ background: 'var(--slate-50)', borderRadius: 'var(--radius-md)', padding: '0.85rem', border: '1px solid var(--slate-200)', marginBottom: '0.75rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.84rem', color: 'var(--slate-700)', marginBottom: '0.3rem' }}>
-                        <MapPin size={14} color="var(--primary)" />
-                        <strong>{order.customer?.address}</strong> ({order.customer?.village})
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', color: 'var(--slate-500)' }}>
-                        <Phone size={13} /> Contact: {order.customer?.phone} • {order.paymentMethod}
-                      </div>
-                    </div>
-
-                    {/* Dispatched SMS Message Preview */}
-                    {order.smsNotification?.lastMessage && (
-                      <div style={{
-                        background: '#0f172a',
-                        borderRadius: '8px',
-                        padding: '0.75rem',
-                        color: '#f8fafc',
-                        fontSize: '0.78rem',
-                        lineHeight: 1.45,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '0.3rem'
-                      }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#38bdf8', fontWeight: 700 }}>
-                          <MessageSquare size={12} />
-                          <span>Rural SMS Alert Sent:</span>
-                        </div>
-                        <div style={{ color: '#cbd5e1' }}>
-                          "{order.smsNotification.lastMessage}"
-                        </div>
-                      </div>
+                {/* Toggle Details Bar */}
+                <div className="px-5 py-3 flex items-center justify-between flex-wrap gap-2 bg-white">
+                  <span className="text-xs text-slate-500">
+                    {order.items?.length || 0} item(s) • {order.paymentMethod}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {order.status === 'Placed' && (
+                      <button
+                        type="button"
+                        disabled={cancellingId === order.id}
+                        onClick={() => handleCancelOrder(order.id)}
+                        className="btn-secondary py-1 px-2.5 text-xs text-red-600 hover:bg-red-50 border-red-200"
+                      >
+                        Cancel Order
+                      </button>
                     )}
-                  </div>
-                </div>
-
-                {/* Footer Actions / Interactive Progression Simulation */}
-                <div style={{
-                  padding: '1rem 1.5rem',
-                  background: 'var(--slate-50)',
-                  borderTop: '1px solid var(--slate-100)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '0.75rem'
-                }}>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--slate-500)' }}>
-                    Payment: <strong>{order.paymentMethod}</strong> (Status: <strong>{order.paymentStatus}</strong>)
-                  </div>
-
-                  {nextStatus && (
                     <button
-                      className="btn-primary"
-                      style={{ fontSize: '0.82rem', padding: '0.45rem 0.9rem' }}
-                      onClick={() => handleSimulateNextStep(order)}
-                      disabled={simulatingId === order.id}
+                      type="button"
+                      onClick={() => toggleExpand(order.id)}
+                      aria-expanded={isExpanded}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-primary-50 hover:text-primary px-3 py-1.5 rounded-lg transition-colors"
                     >
-                      <Sparkles size={14} />
-                      <span>Simulate Next Step: Move to "{nextStatus}"</span>
+                      <span>{isExpanded ? 'Hide Details' : 'View Order Details'}</span>
+                      <motion.span
+                        animate={{ rotate: isExpanded ? 180 : 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="inline-flex"
+                      >
+                        <ChevronDown size={14} />
+                      </motion.span>
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
+
+                {/* Expandable Details Section */}
+                <AnimatePresence initial={false}>
+                  {isExpanded && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                      className="overflow-hidden border-t border-slate-100 bg-slate-50/70"
+                    >
+                      <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+                        {/* Ordered Items */}
+                        <div>
+                          <h5 className="text-xs font-extrabold text-slate-400 uppercase mb-3">
+                            Ordered Items
+                          </h5>
+                          <div className="flex flex-col gap-2.5 bg-white p-3.5 rounded-xl border border-slate-200">
+                            {order.items?.map((item, i) => (
+                              <div
+                                key={i}
+                                className="flex items-center justify-between gap-3 text-sm"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {item.image && (
+                                    <img
+                                      src={item.image}
+                                      alt={item.name}
+                                      className="w-9 h-9 rounded-md object-cover flex-shrink-0"
+                                    />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-slate-800 truncate">
+                                      {item.name}
+                                    </div>
+                                    <div className="text-xs text-slate-400">
+                                      Qty: {item.quantity}
+                                      {item.unit ? ` • ${item.unit}` : ''}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="font-bold text-slate-900 flex-shrink-0">
+                                  ₹{item.price * item.quantity}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Delivery & Notification Details */}
+                        <div className="space-y-3">
+                          <h5 className="text-xs font-extrabold text-slate-400 uppercase">
+                            Delivery &amp; Payment
+                          </h5>
+                          <div className="bg-white rounded-xl p-3.5 border border-slate-200 space-y-2 text-xs text-slate-600">
+                            <div className="flex items-start gap-2">
+                              <MapPin size={14} className="text-primary flex-shrink-0 mt-0.5" />
+                              <span>
+                                <strong className="text-slate-800">{order.customer?.address}</strong>
+                                {order.customer?.village ? ` (${order.customer.village})` : ''}
+                              </span>
+                            </div>
+                            {order.customer?.phone && (
+                              <div className="flex items-center gap-2">
+                                <Phone size={13} className="text-slate-400" />
+                                <span>{order.customer.phone}</span>
+                              </div>
+                            )}
+                            {order.prescriptionUrl && (
+                              <div className="flex items-center gap-2">
+                                <FileText size={13} className="text-emerald-600" />
+                                <a
+                                  href={order.prescriptionUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-primary font-semibold hover:underline"
+                                >
+                                  View Attached Prescription
+                                </a>
+                              </div>
+                            )}
+                            <div className="pt-2 border-t border-slate-100 flex justify-between">
+                              <span>Payment Status:</span>
+                              <strong className="text-slate-900">
+                                {order.paymentMethod} ({order.paymentStatus || 'Pending'})
+                              </strong>
+                            </div>
+                          </div>
+
+                          {order.smsNotification?.lastMessage && (
+                            <div className="bg-slate-900 rounded-xl p-3.5 text-slate-100 text-xs space-y-1">
+                              <div className="flex items-center gap-1.5 text-sky-400 font-bold">
+                                <MessageSquare size={12} />
+                                <span>Latest Order Alert</span>
+                              </div>
+                              <div className="text-slate-300">
+                                &ldquo;{order.smsNotification.lastMessage}&rdquo;
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
             );
           })}
         </div>
@@ -432,4 +458,3 @@ export const OrdersView = () => {
     </div>
   );
 };
-

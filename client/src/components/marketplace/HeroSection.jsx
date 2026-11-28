@@ -1,73 +1,68 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
-import { 
-  Search, 
-  Utensils, 
-  ShoppingBasket, 
-  Pill, 
-  AlertOctagon, 
-  HeartHandshake, 
-  PhoneCall, 
-  TrendingUp, 
-  Store, 
-  X, 
-  Sparkles,
-  ArrowRight
+import {
+  Search,
+  Utensils,
+  ShoppingBasket,
+  Pill,
+  AlertOctagon,
+  HeartHandshake,
+  PhoneCall,
+  TrendingUp,
+  Store,
+  X,
+  ArrowRight,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { fetchSearchSuggestionsApi } from '../../services/api';
 
 export const HeroSection = () => {
-  const { 
-    selectedCategory, 
-    setSelectedCategory, 
-    searchQuery, 
-    setSearchQuery, 
-    setActiveTab, 
-    setIsEmergencyModalOpen 
+  const {
+    selectedCategory,
+    setSelectedCategory,
+    setSelectedStore,
+    searchQuery,
+    setSearchQuery,
+    setActiveTab,
+    setIsEmergencyModalOpen,
   } = useApp();
 
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [suggestionsData, setSuggestionsData] = useState({
-    popularSearches: [
-      'Shudh Ghee Thali',
-      'Paneer Butter Masala',
-      'Dal Makhani',
-      'Khasta Samosa',
-      'Desi Ghee Jalebi',
-      'Chakki Atta',
-      'Paracetamol 650mg',
-      'Kulhad Chai'
-    ],
+    popularSearches: [],
     suggestions: [],
     products: [],
-    stores: []
+    stores: [],
   });
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const searchContainerRef = useRef(null);
 
-  // Debounced search suggestions backend query
   useEffect(() => {
-    let timer = setTimeout(async () => {
-      if (isSearchFocused || searchQuery.trim()) {
-        setLoadingSuggestions(true);
-        const res = await fetchSearchSuggestionsApi(searchQuery);
-        if (res && res.success) {
-          setSuggestionsData({
-            popularSearches: res.popularSearches || suggestionsData.popularSearches,
-            suggestions: res.suggestions || [],
-            products: res.products || [],
-            stores: res.stores || []
-          });
-        }
+    if (!isSearchFocused && !searchQuery.trim()) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setLoadingSuggestions(true);
+      const res = await fetchSearchSuggestionsApi(searchQuery);
+      if (!cancelled && res.success) {
+        setSuggestionsData({
+          popularSearches: res.popularSearches,
+          suggestions: res.suggestions,
+          products: res.products,
+          stores: res.stores,
+        });
+      }
+      if (!cancelled) {
         setLoadingSuggestions(false);
       }
-    }, 200);
+    }, 220);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [searchQuery, isSearchFocused]);
 
-  // Click outside listener to dismiss search dropdown
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (searchContainerRef.current && !searchContainerRef.current.contains(e.target)) {
@@ -80,12 +75,21 @@ export const HeroSection = () => {
 
   const handleSelectSuggestion = (term) => {
     setSearchQuery(term);
+    setSelectedStore(null);
+    setIsSearchFocused(false);
+    setActiveTab('marketplace');
+  };
+
+  const handleSelectStore = (store) => {
+    setSelectedStore(store);
+    setSearchQuery('');
     setIsSearchFocused(false);
     setActiveTab('marketplace');
   };
 
   const handleSelectCategory = (cat) => {
     setSelectedCategory(cat);
+    setSelectedStore(null);
     setSearchQuery('');
     setIsSearchFocused(false);
     setActiveTab('marketplace');
@@ -94,7 +98,7 @@ export const HeroSection = () => {
   const services = [
     {
       id: 'food',
-      title: 'Gramin Food & Mess',
+      title: 'Food & Mess Meals',
       sub: 'Daily thalis, rotis & snacks',
       icon: <Utensils size={24} color="#EA580C" />,
       bgColor: '#FFF7ED',
@@ -102,7 +106,7 @@ export const HeroSection = () => {
     },
     {
       id: 'grocery',
-      title: 'Village Kirana & Produce',
+      title: 'Kirana & Produce',
       sub: 'Atta, milk, spices & veggies',
       icon: <ShoppingBasket size={24} color="#059669" />,
       bgColor: '#ECFDF5',
@@ -110,7 +114,7 @@ export const HeroSection = () => {
     },
     {
       id: 'pharmacy',
-      title: 'Jan Aushadhi Kendra',
+      title: 'Local Pharmacy',
       sub: 'Medicines, first-aid & kits',
       icon: <Pill size={24} color="#2563EB" />,
       bgColor: '#EFF6FF',
@@ -128,7 +132,7 @@ export const HeroSection = () => {
     {
       id: 'events',
       title: 'Health Camps & Drives',
-      sub: 'Free eye check, blood camps',
+      sub: 'Screenings, blood & welfare camps',
       icon: <HeartHandshake size={24} color="#7C3AED" />,
       bgColor: '#F5F3FF',
       type: 'tab',
@@ -136,7 +140,7 @@ export const HeroSection = () => {
     },
     {
       id: 'sos',
-      title: 'Emergency SOS Hotline',
+      title: 'Emergency SOS',
       sub: 'Ambulance 108 & Police 112',
       icon: <PhoneCall size={24} color="#DC2626" />,
       bgColor: '#FEF2F2',
@@ -147,6 +151,7 @@ export const HeroSection = () => {
   const handleTileClick = (service) => {
     if (service.type === 'category') {
       setSelectedCategory(service.id);
+      setSelectedStore(null);
       setActiveTab('marketplace');
     } else if (service.type === 'tab') {
       setActiveTab(service.tabName);
@@ -155,34 +160,43 @@ export const HeroSection = () => {
     }
   };
 
+  const hasQuery = Boolean(searchQuery.trim());
+  const hasAnyResults =
+    suggestionsData.suggestions.length > 0 ||
+    suggestionsData.products.length > 0 ||
+    suggestionsData.stores.length > 0;
+
   return (
     <div>
-      {/* Hero Banner with Swiggy-like vibrancy */}
-      <div className="hero-banner">
-        <div className="hero-glow-1"></div>
-        <div className="hero-glow-2"></div>
+      {/* Hero Banner */}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+        className="hero-banner"
+      >
+        <div className="hero-glow-1" />
+        <div className="hero-glow-2" />
         <div className="hero-content">
           <div className="hero-tag">
-            <span>🌾 Empowering Rural & Semi-Urban India</span>
+            <span>Empowering Rural &amp; Semi-Urban Communities</span>
           </div>
           <h1 className="hero-title">
-            Village Essentials & Civic Care, <span>Delivered Together.</span>
+            Village Essentials &amp; Civic Care, <span>Delivered Together.</span>
           </h1>
           <p className="hero-desc">
-            Order meals from local mess providers, procure daily provisions from village kirana shops, 
-            receive subsidized medicines, and resolve civic complaints with your Gram Panchayat in one place.
+            Order meals from local kitchens, procure daily provisions from village kirana shops,
+            upload prescriptions for pharmacy orders, and track civic complaints in one place.
           </p>
 
-          {/* Quick Search with Real-time Backend Recommendations Dropdown */}
-          <div 
-            ref={searchContainerRef}
-            style={{ position: 'relative', width: '100%', maxWidth: '640px' }}
-          >
+          {/* Search with Real-time Backend Recommendations */}
+          <div ref={searchContainerRef} className="relative w-full max-w-[640px]">
             <div className="hero-search-box">
-              <input 
-                type="text" 
+              <input
+                type="text"
                 className="hero-search-input"
-                placeholder="Search for shudh ghee thali, atta, milk, paracetamol or local dhabas..."
+                placeholder="Search meals, groceries, medicines, or local stores..."
+                aria-label="Search marketplace"
                 value={searchQuery}
                 onFocus={() => setIsSearchFocused(true)}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -200,24 +214,16 @@ export const HeroSection = () => {
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'var(--slate-400)',
-                    cursor: 'pointer',
-                    padding: '0.4rem',
-                    marginRight: '0.2rem',
-                    display: 'flex',
-                    alignItems: 'center'
-                  }}
-                  title="Clear search"
+                  aria-label="Clear search"
+                  className="bg-transparent border-none text-slate-400 hover:text-slate-700 cursor-pointer p-1.5 mr-1 flex items-center transition-colors"
                 >
                   <X size={16} />
                 </button>
               )}
 
-              <button 
-                className="hero-search-btn" 
+              <button
+                type="button"
+                className="hero-search-btn"
                 onClick={() => {
                   setIsSearchFocused(false);
                   setActiveTab('marketplace');
@@ -228,180 +234,89 @@ export const HeroSection = () => {
               </button>
             </div>
 
-            {/* Smart Search Recommendations Dropdown (Framer Motion) */}
             <AnimatePresence>
               {isSearchFocused && (
                 <motion.div
                   initial={{ opacity: 0, y: -8, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -8, scale: 0.98 }}
-                  transition={{ duration: 0.2, ease: 'easeOut' }}
-                  style={{
-                    position: 'absolute',
-                    top: 'calc(100% + 8px)',
-                    left: 0,
-                    right: 0,
-                    background: '#ffffff',
-                    borderRadius: '16px',
-                    boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-                    border: '1px solid var(--slate-200)',
-                    zIndex: 200,
-                    overflow: 'hidden',
-                    maxHeight: '440px',
-                    display: 'flex',
-                    flexDirection: 'column'
-                  }}
+                  transition={{ duration: 0.18, ease: 'easeOut' }}
+                  className="absolute top-[calc(100%+8px)] left-0 right-0 bg-white rounded-2xl shadow-xl border border-slate-200 z-[200] overflow-hidden max-h-[440px] flex flex-col"
                 >
                   {/* Category Shortcut Strip */}
-                  <div style={{
-                    padding: '0.75rem 1rem',
-                    background: 'var(--slate-50)',
-                    borderBottom: '1px solid var(--slate-100)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                    flexWrap: 'wrap'
-                  }}>
-                    <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--slate-400)', textTransform: 'uppercase' }}>
+                  <div className="px-4 py-3 bg-slate-50 border-b border-slate-100 flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-extrabold text-slate-400 uppercase">
                       Categories:
                     </span>
-                    <button
-                      onClick={() => handleSelectCategory('all')}
-                      style={{
-                        padding: '0.25rem 0.65rem',
-                        borderRadius: '20px',
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        background: selectedCategory === 'all' ? 'var(--primary)' : '#ffffff',
-                        color: selectedCategory === 'all' ? '#ffffff' : 'var(--slate-700)',
-                        border: '1px solid var(--slate-200)',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      All
-                    </button>
-                    <button
-                      onClick={() => handleSelectCategory('food')}
-                      style={{
-                        padding: '0.25rem 0.65rem',
-                        borderRadius: '20px',
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        background: selectedCategory === 'food' ? 'var(--primary)' : '#ffffff',
-                        color: selectedCategory === 'food' ? '#ffffff' : 'var(--slate-700)',
-                        border: '1px solid var(--slate-200)',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      🍲 Food & Dhabas
-                    </button>
-                    <button
-                      onClick={() => handleSelectCategory('grocery')}
-                      style={{
-                        padding: '0.25rem 0.65rem',
-                        borderRadius: '20px',
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        background: selectedCategory === 'grocery' ? 'var(--primary)' : '#ffffff',
-                        color: selectedCategory === 'grocery' ? '#ffffff' : 'var(--slate-700)',
-                        border: '1px solid var(--slate-200)',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      🥦 Kirana
-                    </button>
-                    <button
-                      onClick={() => handleSelectCategory('pharmacy')}
-                      style={{
-                        padding: '0.25rem 0.65rem',
-                        borderRadius: '20px',
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        background: selectedCategory === 'pharmacy' ? 'var(--primary)' : '#ffffff',
-                        color: selectedCategory === 'pharmacy' ? '#ffffff' : 'var(--slate-700)',
-                        border: '1px solid var(--slate-200)',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      💊 Pharmacy
-                    </button>
+                    {[
+                      { id: 'all', label: 'All' },
+                      { id: 'food', label: 'Food & Mess' },
+                      { id: 'grocery', label: 'Kirana' },
+                      { id: 'pharmacy', label: 'Pharmacy' },
+                    ].map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => handleSelectCategory(cat.id)}
+                        className={`px-2.5 py-1 rounded-full text-xs font-bold border transition-colors ${
+                          selectedCategory === cat.id
+                            ? 'bg-primary text-white border-primary'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
                   </div>
 
-                  {/* Scrollable Body */}
-                  <div style={{ overflowY: 'auto', padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    {/* If search query is empty: Show Popular Village Searches */}
-                    {!searchQuery.trim() ? (
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem', fontWeight: 800, color: 'var(--slate-400)', textTransform: 'uppercase', marginBottom: '0.6rem' }}>
-                          <TrendingUp size={13} color="var(--primary)" />
-                          <span>Popular Village Searches</span>
-                        </div>
-
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
-                          {suggestionsData.popularSearches.map((term, i) => (
-                            <button
-                              key={i}
-                              onClick={() => handleSelectSuggestion(term)}
-                              style={{
-                                padding: '0.35rem 0.75rem',
-                                borderRadius: '8px',
-                                fontSize: '0.8rem',
-                                fontWeight: 600,
-                                background: 'var(--slate-100)',
-                                color: 'var(--slate-800)',
-                                border: 'none',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '0.3rem',
-                                transition: 'all 0.15s ease'
-                              }}
-                              onMouseEnter={(e) => {
-                                e.currentTarget.style.background = 'var(--primary-50)';
-                                e.currentTarget.style.color = 'var(--primary)';
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.style.background = 'var(--slate-100)';
-                                e.currentTarget.style.color = 'var(--slate-800)';
-                              }}
-                            >
-                              <Search size={11} color="var(--slate-400)" />
-                              <span>{term}</span>
-                            </button>
-                          ))}
-                        </div>
+                  {/* Dropdown Body */}
+                  <div className="overflow-y-auto p-4 flex flex-col gap-4">
+                    {loadingSuggestions ? (
+                      <div className="py-4 text-center text-xs text-slate-400 font-medium">
+                        Searching catalogue...
                       </div>
+                    ) : !hasQuery ? (
+                      suggestionsData.popularSearches.length > 0 ? (
+                        <div>
+                          <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-400 uppercase mb-2.5">
+                            <TrendingUp size={13} className="text-primary" />
+                            <span>Popular Searches</span>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {suggestionsData.popularSearches.map((term, i) => (
+                              <button
+                                key={i}
+                                type="button"
+                                onClick={() => handleSelectSuggestion(term)}
+                                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-800 hover:bg-primary-50 hover:text-primary flex items-center gap-1.5 transition-colors"
+                              >
+                                <Search size={11} className="text-slate-400" />
+                                <span>{term}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="py-3 text-center text-xs text-slate-400">
+                          Start typing to search verified stores and products.
+                        </div>
+                      )
                     ) : (
                       <>
-                        {/* Autocomplete Suggestions */}
                         {suggestionsData.suggestions.length > 0 && (
                           <div>
-                            <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--slate-400)', textTransform: 'uppercase', marginBottom: '0.4rem' }}>
-                              Search Suggestions
+                            <div className="text-[11px] font-extrabold text-slate-400 uppercase mb-1.5">
+                              Suggestions
                             </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                            <div className="flex flex-col gap-1">
                               {suggestionsData.suggestions.map((sug, i) => (
                                 <button
                                   key={i}
+                                  type="button"
                                   onClick={() => handleSelectSuggestion(sug)}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.5rem',
-                                    padding: '0.4rem 0.6rem',
-                                    borderRadius: '6px',
-                                    border: 'none',
-                                    background: 'transparent',
-                                    color: 'var(--slate-800)',
-                                    fontSize: '0.84rem',
-                                    fontWeight: 600,
-                                    textAlign: 'left',
-                                    cursor: 'pointer'
-                                  }}
-                                  onMouseEnter={(e) => e.currentTarget.style.background = 'var(--slate-50)'}
-                                  onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm font-semibold text-slate-800 hover:bg-slate-50 text-left transition-colors"
                                 >
-                                  <Search size={13} color="var(--slate-400)" />
+                                  <Search size={13} className="text-slate-400" />
                                   <span>{sug}</span>
                                 </button>
                               ))}
@@ -409,112 +324,87 @@ export const HeroSection = () => {
                           </div>
                         )}
 
-                        {/* Matching Products */}
                         {suggestionsData.products.length > 0 && (
                           <div>
-                            <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--slate-400)', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
+                            <div className="text-[11px] font-extrabold text-slate-400 uppercase mb-2">
                               Matching Products ({suggestionsData.products.length})
                             </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                            <div className="flex flex-col gap-1.5">
                               {suggestionsData.products.map((p) => (
-                                <div
-                                  key={p._id || p.id}
+                                <button
+                                  key={p.id}
+                                  type="button"
                                   onClick={() => handleSelectSuggestion(p.name)}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    padding: '0.4rem 0.6rem',
-                                    borderRadius: '8px',
-                                    cursor: 'pointer',
-                                    background: 'var(--slate-50)',
-                                    border: '1px solid var(--slate-100)'
-                                  }}
+                                  className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-100 text-left transition-colors"
                                 >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                                    <img 
-                                      src={p.image || 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=80'} 
-                                      alt={p.name} 
-                                      style={{ width: '32px', height: '32px', borderRadius: '6px', objectFit: 'cover' }}
-                                    />
-                                    <div>
-                                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--slate-900)' }}>
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    {p.image && (
+                                      <img
+                                        src={p.image}
+                                        alt={p.name}
+                                        className="w-8 h-8 rounded-md object-cover flex-shrink-0"
+                                      />
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="text-sm font-bold text-slate-900 truncate">
                                         {p.name}
                                       </div>
-                                      <div style={{ fontSize: '0.72rem', color: 'var(--slate-400)' }}>
-                                        {p.storeName} • {p.unit || '1 plate'}
+                                      <div className="text-xs text-slate-400 truncate">
+                                        {p.storeName}
+                                        {p.unit ? ` • ${p.unit}` : ''}
                                       </div>
                                     </div>
                                   </div>
-
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                    <strong style={{ fontSize: '0.85rem', color: 'var(--slate-900)' }}>
-                                      ₹{p.price}
-                                    </strong>
-                                    <ArrowRight size={13} color="var(--slate-400)" />
+                                  <div className="flex items-center gap-2 flex-shrink-0">
+                                    <strong className="text-sm text-slate-900">₹{p.price}</strong>
+                                    <ArrowRight size={13} className="text-slate-400" />
                                   </div>
-                                </div>
+                                </button>
                               ))}
                             </div>
                           </div>
                         )}
 
-                        {/* Matching Stores */}
                         {suggestionsData.stores.length > 0 && (
                           <div>
-                            <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--slate-400)', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
-                              Matching Local Stores & Dhabas
+                            <div className="text-[11px] font-extrabold text-slate-400 uppercase mb-2">
+                              Matching Local Stores
                             </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                            <div className="flex flex-col gap-1.5">
                               {suggestionsData.stores.map((s) => (
-                                <div
-                                  key={s._id || s.id}
-                                  onClick={() => handleSelectSuggestion(s.name)}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    padding: '0.4rem 0.6rem',
-                                    borderRadius: '8px',
-                                    cursor: 'pointer',
-                                    background: 'var(--slate-50)',
-                                    border: '1px solid var(--slate-100)'
-                                  }}
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  onClick={() => handleSelectStore(s)}
+                                  className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-100 text-left transition-colors"
                                 >
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                                    <div style={{
-                                      width: '32px',
-                                      height: '32px',
-                                      borderRadius: '6px',
-                                      background: 'var(--primary-100)',
-                                      color: 'var(--primary)',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center'
-                                    }}>
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="w-8 h-8 rounded-md bg-primary-100 text-primary flex items-center justify-center flex-shrink-0">
                                       <Store size={16} />
                                     </div>
-                                    <div>
-                                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--slate-900)' }}>
+                                    <div className="min-w-0">
+                                      <div className="text-sm font-bold text-slate-900 truncate">
                                         {s.name}
                                       </div>
-                                      <div style={{ fontSize: '0.72rem', color: 'var(--slate-400)' }}>
-                                        {s.category?.toUpperCase()} • {s.village || 'Rampur'}
+                                      <div className="text-xs text-slate-400 truncate">
+                                        {s.category?.toUpperCase()}
+                                        {s.village ? ` • ${s.village}` : ''}
                                       </div>
                                     </div>
                                   </div>
-
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary)' }}>
-                                    <span>★ {s.rating || 4.8}</span>
-                                  </div>
-                                </div>
+                                  {s.rating && (
+                                    <span className="text-xs font-bold text-primary flex-shrink-0">
+                                      ★ {s.rating}
+                                    </span>
+                                  )}
+                                </button>
                               ))}
                             </div>
                           </div>
                         )}
 
-                        {suggestionsData.products.length === 0 && suggestionsData.stores.length === 0 && suggestionsData.suggestions.length === 0 && (
-                          <div style={{ padding: '1rem', textAlign: 'center', color: 'var(--slate-400)', fontSize: '0.85rem' }}>
+                        {!hasAnyResults && (
+                          <div className="py-4 text-center text-slate-400 text-xs">
                             Press Enter to search for "{searchQuery}"
                           </div>
                         )}
@@ -522,32 +412,27 @@ export const HeroSection = () => {
                     )}
                   </div>
 
-                  {/* Dropdown Footer */}
-                  <div style={{
-                    padding: '0.5rem 1rem',
-                    background: 'var(--slate-50)',
-                    borderTop: '1px solid var(--slate-100)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontSize: '0.72rem',
-                    color: 'var(--slate-400)'
-                  }}>
-                    <span>Press <strong>Enter</strong> to search</span>
-                    <span>Press <strong>Esc</strong> to dismiss</span>
+                  {/* Footer */}
+                  <div className="px-4 py-2 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>
+                      Press <strong>Enter</strong> to search
+                    </span>
+                    <span>
+                      Press <strong>Esc</strong> to dismiss
+                    </span>
                   </div>
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
         </div>
-      </div>
+      </motion.div>
 
-      {/* Services Grid (6 Unified Core Pillars) */}
+      {/* Services Grid */}
       <div className="services-section-title">
         <div>
           <h2>Essential Village Services</h2>
-          <p style={{ fontSize: '0.85rem', color: 'var(--slate-500)', marginTop: '0.2rem' }}>
+          <p className="text-sm text-slate-500 mt-0.5">
             Select a service to browse verified local providers and civic initiatives
           </p>
         </div>
@@ -557,9 +442,12 @@ export const HeroSection = () => {
         {services.map((s) => {
           const isSelected = s.type === 'category' && selectedCategory === s.id;
           return (
-            <div 
-              key={s.id} 
-              className={`service-tile-card ${isSelected ? 'active' : ''}`}
+            <motion.button
+              key={s.id}
+              type="button"
+              whileHover={{ y: -4 }}
+              whileTap={{ scale: 0.98 }}
+              className={`service-tile-card text-left ${isSelected ? 'active' : ''}`}
               onClick={() => handleTileClick(s)}
             >
               <div className="service-icon-wrap" style={{ backgroundColor: s.bgColor }}>
@@ -567,7 +455,7 @@ export const HeroSection = () => {
               </div>
               <div className="service-tile-title">{s.title}</div>
               <div className="service-tile-sub">{s.sub}</div>
-            </div>
+            </motion.button>
           );
         })}
       </div>

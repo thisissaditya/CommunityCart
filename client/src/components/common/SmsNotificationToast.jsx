@@ -1,91 +1,61 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
-import { MessageSquare, Phone, X, CheckCheck } from 'lucide-react';
+import { Bell, X, CheckCheck } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 
 export const SmsNotificationToast = () => {
   const { smsAlert, setSmsAlert } = useApp();
 
-  if (!smsAlert) return null;
-
   return (
-    <div style={{
-      position: 'fixed',
-      top: '80px',
-      right: '24px',
-      zIndex: 400,
-      maxWidth: '380px',
-      width: 'calc(100vw - 3rem)',
-      background: '#0f172a',
-      color: '#f8fafc',
-      borderRadius: '14px',
-      boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.3)',
-      border: '1px solid #334155',
-      padding: '1rem 1.15rem',
-      animation: 'slideInRight 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '0.6rem'
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <div style={{
-            width: '28px',
-            height: '28px',
-            borderRadius: '50%',
-            background: 'var(--primary)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: '#ffffff'
-          }}>
-            <MessageSquare size={14} />
-          </div>
-          <div>
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Rural SMS Gateway
-            </div>
-            <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#38bdf8' }}>
-              To: {smsAlert.phone}
-            </div>
-          </div>
-        </div>
-
-        <button 
-          onClick={() => setSmsAlert(null)}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            color: '#64748b',
-            cursor: 'pointer',
-            padding: '2px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
+    <AnimatePresence>
+      {smsAlert && (
+        <motion.div
+          initial={{ opacity: 0, x: 40, scale: 0.96 }}
+          animate={{ opacity: 1, x: 0, scale: 1 }}
+          exit={{ opacity: 0, x: 40, scale: 0.96 }}
+          transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+          className="fixed top-20 right-6 z-[400] max-w-[380px] w-[calc(100vw-3rem)] bg-slate-900 text-slate-50 rounded-2xl shadow-2xl border border-slate-700 p-4 flex flex-col gap-2.5"
         >
-          <X size={16} />
-        </button>
-      </div>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="w-7 h-7 rounded-full bg-primary flex items-center justify-center text-white">
+                <Bell size={14} />
+              </div>
+              <div>
+                <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">
+                  {smsAlert.title || 'Community Alert'}
+                </div>
+                {smsAlert.phone && (
+                  <div className="text-xs font-semibold text-sky-400">
+                    To: {smsAlert.phone}
+                  </div>
+                )}
+              </div>
+            </div>
 
-      <div style={{
-        background: '#1e293b',
-        borderRadius: '8px',
-        padding: '0.7rem 0.85rem',
-        fontSize: '0.84rem',
-        lineHeight: 1.45,
-        color: '#e2e8f0',
-        borderLeft: '3px solid var(--primary)'
-      }}>
-        "{smsAlert.message}"
-      </div>
+            <button
+              type="button"
+              onClick={() => setSmsAlert(null)}
+              aria-label="Dismiss notification"
+              className="text-slate-400 hover:text-white p-1 transition-colors"
+            >
+              <X size={16} />
+            </button>
+          </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.72rem', color: '#64748b' }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-          <CheckCheck size={13} color="#22c55e" /> Sent via BSNL / Jio Rural Cell
-        </span>
-        <span>{smsAlert.timestamp}</span>
-      </div>
-    </div>
+          <div className="bg-slate-800 rounded-lg px-3 py-2.5 text-xs leading-relaxed text-slate-200 border-l-4 border-primary">
+            {smsAlert.message}
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <span className="flex items-center gap-1">
+              <CheckCheck size={13} className="text-emerald-500" />
+              <span>Notification recorded</span>
+            </span>
+            <span>{smsAlert.timestamp}</span>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
-

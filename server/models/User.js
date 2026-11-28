@@ -16,29 +16,46 @@ const userSchema = new mongoose.Schema(
     },
     phone: {
       type: String,
-      required: [true, 'Phone number is required for rural notifications'],
+      default: '',
+      trim: true,
     },
     password: {
       type: String,
       required: [true, 'Password is required'],
-      minlength: 6,
+      minlength: [6, 'Password must be at least 6 characters long'],
+      select: false,
     },
     role: {
       type: String,
       enum: ['citizen', 'vendor', 'admin'],
       default: 'citizen',
     },
+    approvalStatus: {
+      type: String,
+      enum: ['approved', 'pending', 'rejected'],
+      default: 'approved',
+    },
+    isSarpanch: {
+      type: Boolean,
+      default: false,
+    },
+    approvedBy: {
+      type: String,
+      default: null,
+    },
     village: {
       type: String,
       default: 'Rampur Panchayat',
+      trim: true,
     },
     storeName: {
       type: String,
       default: null,
+      trim: true,
     },
     storeCategory: {
       type: String,
-      enum: ['restaurant', 'grocery', 'pharmacy', 'agro', null],
+      enum: ['food', 'restaurant', 'grocery', 'pharmacy', 'agro', 'services', null],
       default: null,
     },
   },
@@ -46,5 +63,7 @@ const userSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+userSchema.index({ phone: 1 });
 
 export default mongoose.models.User || mongoose.model('User', userSchema);

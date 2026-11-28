@@ -1,63 +1,89 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { 
-  ShoppingBag, 
-  PhoneCall, 
-  MapPin, 
-  User, 
-  ChevronDown, 
-  Store, 
-  ShieldAlert, 
-  FileText, 
-  Calendar, 
+import {
+  ShoppingBag,
+  PhoneCall,
+  MapPin,
+  User,
+  ChevronDown,
+  Store,
+  FileText,
+  Calendar,
   LayoutDashboard,
-  LogOut,
-  Layers,
-  Truck
+  Truck,
+  Menu,
+  X,
 } from 'lucide-react';
-
-const VILLAGES = [
-  'Rampur Panchayat',
-  'Sundarpur Village',
-  'Kishanpur Center',
-  'Belgachia Rural Ward',
-];
+import { motion, AnimatePresence } from 'framer-motion';
 
 export const Navbar = () => {
-  const { 
-    currentUser, 
-    switchRole, 
-    logoutUser, 
-    selectedVillage, 
+  const {
+    currentUser,
+    selectedVillage,
     setSelectedVillage,
-    activeTab, 
-    setActiveTab, 
-    cartCount, 
+    availableVillages,
+    activeTab,
+    setActiveTab,
+    cartCount,
     setIsCartOpen,
     setIsEmergencyModalOpen,
-    setIsAuthModalOpen 
+    setIsAuthModalOpen,
+    setIsProfileModalOpen,
   } = useApp();
 
   const [isLocationDropdownOpen, setIsLocationDropdownOpen] = useState(false);
-  const [isRoleMenuOpen, setIsRoleMenuOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const locationRef = useRef(null);
+
+  const canAccessPortal =
+    currentUser?.role === 'vendor' || currentUser?.role === 'admin';
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (locationRef.current && !locationRef.current.contains(e.target)) {
+        setIsLocationDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const navItems = [
+    { id: 'marketplace', label: 'Marketplace', icon: <Store size={17} /> },
+    { id: 'orders', label: 'My Orders', icon: <Truck size={17} /> },
+    { id: 'complaints', label: 'Civic Complaints', icon: <FileText size={17} /> },
+    { id: 'events', label: 'Health & Events', icon: <Calendar size={17} /> },
+    ...(canAccessPortal
+      ? [{ id: 'dashboard', label: 'Management Portal', icon: <LayoutDashboard size={17} /> }]
+      : []),
+  ];
+
+  const handleNavigate = (tabId) => {
+    setActiveTab(tabId);
+    setIsMobileMenuOpen(false);
+  };
 
   return (
     <>
       {/* 24x7 Emergency Help Strip */}
       <div className="emergency-strip">
         <div className="container">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="emergency-strip-content">
-              <span className="emergency-pulse-dot"></span>
-              <span>24/7 Rural Emergency Hotline: Call <strong>108</strong> (Ambulance), <strong>112</strong> (Police)</span>
+              <span className="emergency-pulse-dot" />
+              <span>
+                24/7 Emergency Hotline: Call <strong>108</strong> (Ambulance),{' '}
+                <strong>112</strong> (Police)
+              </span>
             </div>
-            <button 
+            <button
+              type="button"
               className="btn-sos-header"
               onClick={() => setIsEmergencyModalOpen(true)}
               title="Open Emergency Contacts & SOS Dispatch"
             >
               <PhoneCall size={13} />
-              EMERGENCY SOS
+              <span>EMERGENCY SOS</span>
             </button>
           </div>
         </div>
@@ -67,237 +93,209 @@ export const Navbar = () => {
       <header className="navbar-header">
         <div className="container">
           <div className="navbar-inner">
-            {/* Logo and Brand */}
-            <div className="brand-wrapper" onClick={() => setActiveTab('marketplace')}>
+            {/* Brand */}
+            <button
+              type="button"
+              className="brand-wrapper bg-transparent border-none text-left flex-shrink-0"
+              onClick={() => handleNavigate('marketplace')}
+            >
               <img src="/logo.svg" alt="CommunityCart" className="brand-logo" />
-              <div>
-                <div className="brand-text-title">CommunityCart</div>
-                <div className="brand-text-sub">Unified Rural Community Platform</div>
+              <div className="flex flex-col justify-center">
+                <span className="brand-text-title">CommunityCart</span>
+                <span className="brand-text-sub hidden sm:block">
+                  Unified Rural Platform
+                </span>
               </div>
-            </div>
+            </button>
 
-            {/* Village Selector Dropdown */}
-            <div style={{ position: 'relative' }}>
-              <button 
+            {/* Village Selector */}
+            <div ref={locationRef} className="relative hidden lg:block">
+              <button
+                type="button"
                 className="location-selector"
-                onClick={() => setIsLocationDropdownOpen(!isLocationDropdownOpen)}
+                onClick={() => setIsLocationDropdownOpen((prev) => !prev)}
               >
-                <MapPin size={18} color="var(--primary)" />
+                <MapPin size={18} className="text-primary flex-shrink-0" />
                 <div className="location-text">
                   <span className="location-label">Service Area</span>
-                  <span className="location-val">{selectedVillage}</span>
+                  <span className="location-val truncate max-w-[130px]">{selectedVillage || 'All Areas'}</span>
                 </div>
-                <ChevronDown size={14} color="var(--slate-400)" />
+                <ChevronDown size={14} className="text-slate-400 flex-shrink-0" />
               </button>
 
-              {isLocationDropdownOpen && (
-                <div style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  marginTop: '0.5rem',
-                  background: '#ffffff',
-                  borderRadius: 'var(--radius-md)',
-                  boxShadow: 'var(--shadow-md)',
-                  border: '1px solid var(--slate-200)',
-                  width: '220px',
-                  zIndex: 110,
-                  padding: '0.5rem 0'
-                }}>
-                  <div style={{ padding: '0.4rem 1rem', fontSize: '0.75rem', fontWeight: 700, color: 'var(--slate-400)', textTransform: 'uppercase' }}>
-                    Select Your Village / Area
-                  </div>
-                  {VILLAGES.map((v) => (
-                    <button
-                      key={v}
-                      onClick={() => {
-                        setSelectedVillage(v);
-                        setIsLocationDropdownOpen(false);
-                      }}
-                      style={{
-                        width: '100%',
-                        padding: '0.65rem 1rem',
-                        textAlign: 'left',
-                        background: selectedVillage === v ? 'var(--primary-50)' : 'transparent',
-                        color: selectedVillage === v ? 'var(--primary)' : 'var(--slate-700)',
-                        fontWeight: selectedVillage === v ? 700 : 500,
-                        border: 'none',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.5rem',
-                        fontSize: '0.875rem'
-                      }}
-                    >
-                      <MapPin size={14} />
-                      {v}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Navigation Tab Links */}
-            <nav className="nav-links-row">
-              <button 
-                className={`nav-link-btn ${activeTab === 'marketplace' ? 'active' : ''}`}
-                onClick={() => setActiveTab('marketplace')}
-              >
-                <Store size={17} />
-                Marketplace
-              </button>
-
-              <button 
-                className={`nav-link-btn ${activeTab === 'orders' ? 'active' : ''}`}
-                onClick={() => setActiveTab('orders')}
-              >
-                <Truck size={17} />
-                My Orders
-              </button>
-
-              <button 
-                className={`nav-link-btn ${activeTab === 'complaints' ? 'active' : ''}`}
-                onClick={() => setActiveTab('complaints')}
-              >
-                <FileText size={17} />
-                Civic Complaints
-              </button>
-
-              <button 
-                className={`nav-link-btn ${activeTab === 'events' ? 'active' : ''}`}
-                onClick={() => setActiveTab('events')}
-              >
-                <Calendar size={17} />
-                Health & Events
-              </button>
-
-              <button 
-                className={`nav-link-btn ${activeTab === 'dashboard' ? 'active' : ''}`}
-                onClick={() => setActiveTab('dashboard')}
-              >
-                <LayoutDashboard size={17} />
-                Management Portal
-              </button>
-            </nav>
-
-            {/* Right Actions: Role Preview, Cart, Auth */}
-            <div className="nav-actions">
-              {/* Role Switcher Pill Dropdown */}
-              <div style={{ position: 'relative' }}>
-                <button 
-                  className={`role-pill ${currentUser ? currentUser.role : 'citizen'}`}
-                  onClick={() => setIsRoleMenuOpen(!isRoleMenuOpen)}
-                  title="Switch User Role View"
-                >
-                  <Layers size={13} />
-                  <span>Role: {currentUser ? currentUser.role.toUpperCase() : 'CITIZEN'}</span>
-                  <ChevronDown size={12} />
-                </button>
-
-                {isRoleMenuOpen && (
-                  <div style={{
-                    position: 'absolute',
-                    top: '100%',
-                    right: 0,
-                    marginTop: '0.5rem',
-                    background: '#ffffff',
-                    borderRadius: 'var(--radius-md)',
-                    boxShadow: 'var(--shadow-md)',
-                    border: '1px solid var(--slate-200)',
-                    width: '210px',
-                    zIndex: 110,
-                    padding: '0.5rem 0'
-                  }}>
-                    <div style={{ padding: '0.4rem 1rem', fontSize: '0.72rem', fontWeight: 700, color: 'var(--slate-400)', textTransform: 'uppercase' }}>
-                      Switch Experience Mode
+              <AnimatePresence>
+                {isLocationDropdownOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                    transition={{ duration: 0.16 }}
+                    className="absolute top-full left-0 mt-2 bg-white rounded-2xl shadow-xl border border-slate-200 w-64 z-[250] py-2 max-h-72 overflow-y-auto"
+                  >
+                    <div className="px-4 py-1.5 text-[11px] font-bold text-slate-400 uppercase">
+                      Select Service Area
                     </div>
                     <button
-                      onClick={() => { switchRole('citizen'); setIsRoleMenuOpen(false); }}
-                      style={{
-                        width: '100%',
-                        padding: '0.6rem 1rem',
-                        textAlign: 'left',
-                        background: currentUser?.role === 'citizen' ? 'var(--emerald-50)' : 'transparent',
-                        color: currentUser?.role === 'citizen' ? 'var(--emerald-700)' : 'var(--slate-700)',
-                        fontWeight: 600,
-                        border: 'none',
-                        cursor: 'pointer',
-                        fontSize: '0.85rem'
+                      type="button"
+                      onClick={() => {
+                        setSelectedVillage('');
+                        setIsLocationDropdownOpen(false);
                       }}
+                      className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 transition-colors ${
+                        !selectedVillage
+                          ? 'bg-primary-50 text-primary font-bold'
+                          : 'text-slate-700 hover:bg-slate-50 font-medium'
+                      }`}
                     >
-                      🌿 Citizen / Buyer View
+                      <MapPin size={14} />
+                      <span>All Areas</span>
                     </button>
-                    <button
-                      onClick={() => { switchRole('vendor'); setActiveTab('dashboard'); setIsRoleMenuOpen(false); }}
-                      style={{
-                        width: '100%',
-                        padding: '0.6rem 1rem',
-                        textAlign: 'left',
-                        background: currentUser?.role === 'vendor' ? 'var(--primary-50)' : 'transparent',
-                        color: currentUser?.role === 'vendor' ? 'var(--primary-700)' : 'var(--slate-700)',
-                        fontWeight: 600,
-                        border: 'none',
-                        cursor: 'pointer',
-                        fontSize: '0.85rem'
-                      }}
-                    >
-                      🏪 Shop Owner / Vendor Portal
-                    </button>
-                    <button
-                      onClick={() => { switchRole('admin'); setActiveTab('dashboard'); setIsRoleMenuOpen(false); }}
-                      style={{
-                        width: '100%',
-                        padding: '0.6rem 1rem',
-                        textAlign: 'left',
-                        background: currentUser?.role === 'admin' ? 'var(--slate-100)' : 'transparent',
-                        color: currentUser?.role === 'admin' ? 'var(--slate-900)' : 'var(--slate-700)',
-                        fontWeight: 600,
-                        border: 'none',
-                        cursor: 'pointer',
-                        fontSize: '0.85rem'
-                      }}
-                    >
-                      🏛️ Panchayat Admin Portal
-                    </button>
-                  </div>
+                    {availableVillages.map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => {
+                          setSelectedVillage(v);
+                          setIsLocationDropdownOpen(false);
+                        }}
+                        className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 transition-colors ${
+                          selectedVillage === v
+                            ? 'bg-primary-50 text-primary font-bold'
+                            : 'text-slate-700 hover:bg-slate-50 font-medium'
+                        }`}
+                      >
+                        <MapPin size={14} />
+                        <span className="truncate">{v}</span>
+                      </button>
+                    ))}
+                  </motion.div>
                 )}
-              </div>
+              </AnimatePresence>
+            </div>
 
-              {/* Cart Button */}
-              <button 
+            {/* Desktop Navigation */}
+            <nav className="nav-links-row" aria-label="Main navigation">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`nav-link-btn ${activeTab === item.id ? 'active' : ''}`}
+                  onClick={() => handleNavigate(item.id)}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </nav>
+
+            {/* Right Actions */}
+            <div className="nav-actions">
+              <button
+                type="button"
                 className="btn-cart-nav"
                 onClick={() => setIsCartOpen(true)}
               >
                 <ShoppingBag size={18} />
-                <span>Cart</span>
-                {cartCount > 0 && (
-                  <span className="cart-count-badge">{cartCount}</span>
-                )}
+                <span className="hidden sm:inline">Cart</span>
+                {cartCount > 0 && <span className="cart-count-badge">{cartCount}</span>}
               </button>
 
-              {/* User Auth Profile Trigger */}
               {currentUser ? (
-                <button
-                  className="btn-secondary"
-                  onClick={() => setIsAuthModalOpen(true)}
-                  style={{ padding: '0.5rem 0.85rem', fontSize: '0.85rem' }}
-                  title="Profile & Settings"
-                >
-                  <User size={16} />
-                  <span>{currentUser.name.split(' ')[0]}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    className="btn-secondary py-1.5 px-3 text-xs sm:text-sm font-bold flex items-center gap-1.5"
+                    onClick={() => setIsProfileModalOpen(true)}
+                    title="Edit profile & change password"
+                  >
+                    <User size={15} />
+                    <span>{currentUser.name?.split(' ')[0]}</span>
+                    {currentUser.isSarpanch && (
+                      <span className="hidden sm:inline bg-amber-200 text-amber-900 text-[10px] font-extrabold px-1.5 py-0.2 rounded">
+                        Sarpanch
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-xs text-slate-400 hover:text-slate-700 underline p-1 hidden sm:inline"
+                    onClick={() => setIsAuthModalOpen(true)}
+                  >
+                    Account
+                  </button>
+                </div>
               ) : (
-                <button 
-                  className="btn-primary"
+                <button
+                  type="button"
+                  className="btn-primary py-2 px-4 text-xs sm:text-sm"
                   onClick={() => setIsAuthModalOpen(true)}
-                  style={{ padding: '0.5rem 1rem', fontSize: '0.85rem' }}
                 >
                   Sign In
                 </button>
               )}
+
+              <button
+                type="button"
+                className="sm:hidden p-2 rounded-lg border border-slate-200 text-slate-700 bg-white"
+                aria-label="Toggle navigation menu"
+                onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+              >
+                {isMobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+              </button>
             </div>
           </div>
         </div>
+
+        {/* Mobile Navigation Menu */}
+        <AnimatePresence>
+          {isMobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2 }}
+              className="sm:hidden overflow-hidden border-t border-slate-200 bg-white"
+            >
+              <div className="container py-3 flex flex-col gap-1.5">
+                {navItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigate(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold ${
+                      activeTab === item.id
+                        ? 'bg-primary-50 text-primary'
+                        : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+
+                {availableVillages.length > 0 && (
+                  <div className="pt-2 mt-1 border-t border-slate-100">
+                    <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">
+                      Service Area
+                    </label>
+                    <select
+                      value={selectedVillage}
+                      onChange={(e) => setSelectedVillage(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm bg-slate-50"
+                    >
+                      <option value="">All Areas</option>
+                      {availableVillages.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </header>
     </>
   );
