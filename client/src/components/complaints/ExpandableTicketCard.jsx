@@ -274,3 +274,4 @@ export default function ExpandableTicketCard({ ticket, onStatusUpdate }) {
     </motion.div>
   );
 }
+

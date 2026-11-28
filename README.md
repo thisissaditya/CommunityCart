@@ -1,7 +1,8 @@
 # CommunityCart — A Unified Rural Community Platform 🌾🛒
 
 > **EPICS Project (Fall Semester 2026)**  
-> *A comprehensive MERN-stack ecosystem engineered to bridge commerce, civic transparency, healthcare accessibility, and disaster response for rural and semi-urban communities.*
+> *A comprehensive MERN-stack ecosystem engineered to bridge commerce, civic transparency, healthcare accessibility, and disaster response for rural and semi-urban communities.*  
+> 📋 **Full Technical Blueprint & Free OTP Plan**: Refer to [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the detailed implementation guide and collaborator documentation.
 
 ---
 
