@@ -91,6 +91,8 @@ The platform merges two modern, battle-tested design paradigms:
   - **Compact View**: Ticket ID, category, status pill, title, affected families count, location, and date.
   - **Animated Expanded View**: Incident Audit Report with urgency flags, 4-stage resolution pipeline audit (`Logged` ➔ `Review` ➔ `Inspection` ➔ `Completed`), field lineman voice notes with simulated playback bar, geotagged evidence images with GPS verification, and direct officer escalation hotlines.
 - [x] **Real-Time Backend Search Recommendations**: Integrated `/api/stores/search/suggestions` endpoint and debounced autocomplete search recommendations dropdown with instant 1-click select for dishes, groceries, and local dhabas.
+- [x] **Modular Role-Based Management & Sarpanch Approvals**: Dedicated panels (`InventoryPanel`, `VendorOrdersPanel`, `ComplaintsOversightPanel`, `SarpanchApprovalsPanel`), JWT `authMiddleware` protection, `ProfileModal`, and `ErrorBoundary`.
+- [x] **Clean-Slate Live Marketplace & Dynamic Store Auto-Creation**: Marketplace starts clean with zero pre-populated dummy stores/products (`memoryStore.js`) while preserving all 3 role logins (Citizen, Vendor, Sarpanch); when a vendor adds dishes or imports a menu, `ensureStoreForProduct` automatically creates and publishes their store live on the platform.
 
 ---
 

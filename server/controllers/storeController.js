@@ -32,6 +32,54 @@ const resolveStoreForProduct = async (storeName, storeId) => {
   return null;
 };
 
+const ensureStoreForProduct = async (storeName, storeId, category, user) => {
+  const existing = await resolveStoreForProduct(storeName, storeId);
+  if (existing) return existing;
+  if (!storeName || !String(storeName).trim()) return null;
+
+  const trimmedName = String(storeName).trim();
+  const resolvedCategory = VALID_PRODUCT_CATEGORIES.includes(String(category || user?.storeCategory || '').toLowerCase())
+    ? String(category || user?.storeCategory).toLowerCase()
+    : 'food';
+  const village = user?.village || 'Rampur Panchayat';
+  const ownerName = user?.name || 'Local Vendor';
+  const phone = user?.phone || '';
+
+  if (getDBStatus()) {
+    return await Store.create({
+      name: trimmedName,
+      category: resolvedCategory,
+      description: `Verified local ${resolvedCategory} enterprise in ${village}.`,
+      ownerName,
+      phone,
+      village,
+      address: village,
+      isOpen: true,
+    });
+  }
+
+  const newStore = {
+    id: `store-${Date.now()}`,
+    name: trimmedName,
+    category: resolvedCategory,
+    description: `Verified local ${resolvedCategory} enterprise in ${village}.`,
+    ownerName,
+    phone,
+    village,
+    address: village,
+    rating: 4.5,
+    deliveryTime: '20-30 mins',
+    deliveryFee: 0,
+    minOrder: 40,
+    openHours: '08:00 AM - 09:00 PM',
+    isOpen: true,
+    featuredBadge: 'Local Partner',
+    image: '',
+  };
+  memoryStore.stores.unshift(newStore);
+  return newStore;
+};
+
 export const getStores = async (req, res) => {
   try {
     const { category, village } = req.query;
@@ -290,7 +338,7 @@ export const createProduct = async (req, res) => {
       });
     }
 
-    const matchedStore = await resolveStoreForProduct(targetStoreName, storeId);
+    const matchedStore = await ensureStoreForProduct(targetStoreName, storeId, normalizedCategory, req.user);
     const resolvedOriginalPrice =
       originalPrice && !Number.isNaN(Number(originalPrice)) && Number(originalPrice) >= numericPrice
         ? Number(originalPrice)
@@ -533,7 +581,7 @@ export const bulkCreateProducts = async (req, res) => {
           ? req.user.storeName || item.storeName
           : item.storeName || req.user?.storeName || 'Sharma Ji Ka Mess & Dhaba';
 
-      const matchedStore = await resolveStoreForProduct(targetStoreName, item.storeId);
+      const matchedStore = await ensureStoreForProduct(targetStoreName, item.storeId, category, req.user);
       const origPrice =
         item.originalPrice && !Number.isNaN(Number(item.originalPrice)) && Number(item.originalPrice) >= numericPrice
           ? Number(item.originalPrice)

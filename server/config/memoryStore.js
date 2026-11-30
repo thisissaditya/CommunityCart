@@ -1,8 +1,5 @@
 import bcrypt from 'bcryptjs';
 import {
-  initialStores,
-  initialProducts,
-  initialOrders,
   initialComplaints,
   initialEmergencyContacts,
   initialCommunityEvents,
@@ -78,9 +75,9 @@ export const memoryStore = {
       storeCategory: null,
     },
   ],
-  stores: initialStores.map((s) => ({ ...s })),
-  products: initialProducts.map((p) => ({ ...p })),
-  orders: initialOrders.map((o) => ({ ...o })),
+  stores: [],
+  products: [],
+  orders: [],
   complaints: initialComplaints.map((c) => ({ ...c })),
   emergencyContacts: initialEmergencyContacts.map((ec) => ({ ...ec })),
   emergencyAlerts: [],
